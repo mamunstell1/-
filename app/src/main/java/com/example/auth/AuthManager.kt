@@ -85,7 +85,7 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {},
+    onAuthCancelled: (String?) -> Unit = {},
 ) {
     val activity = context.findActivity() ?: run {
         onAuthError(context.getString(R.string.auth_error_missing_activity))
@@ -113,14 +113,33 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            onAuthCancelled(e.message)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: context.getString(R.string.error_generic))
+            val detail = "${e.javaClass.simpleName}: ${e.localizedMessage ?: context.getString(R.string.error_generic)}"
+            onAuthError(detail)
         }
     }
+}
+
+@Suppress("DEPRECATION")
+fun getAppSigningSha1(context: Context): String? = try {
+    val pm = context.packageManager
+    val sigBytes = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+        val info = pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+        info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+    } else {
+        val info = pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNATURES)
+        info.signatures?.firstOrNull()?.toByteArray()
+    }
+    sigBytes?.let { bytes ->
+        val md = java.security.MessageDigest.getInstance("SHA-1")
+        md.digest(bytes).joinToString(":") { "%02X".format(it) }
+    }
+} catch (_: Exception) {
+    null
 }
 
 fun signOutUser(

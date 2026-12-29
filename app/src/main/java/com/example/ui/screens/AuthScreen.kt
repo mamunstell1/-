@@ -200,6 +200,7 @@ fun AuthScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 errorMessage?.let { msg ->
+                    val sha1 = remember(context) { com.example.auth.getAppSigningSha1(context) }
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(16.dp),
@@ -207,12 +208,32 @@ fun AuthScreen(
                             .fillMaxWidth()
                             .padding(bottom = 14.dp),
                     ) {
-                        Text(
-                            text = msg,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(14.dp),
-                        )
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(
+                                text = msg,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            if (!sha1.isNullOrBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "APK SHA-1:\n$sha1",
+                                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                androidx.compose.material3.TextButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                        cm.setPrimaryClip(android.content.ClipData.newPlainText("SHA-1", sha1))
+                                        android.widget.Toast.makeText(context, "SHA-1 কপি হয়েছে", android.widget.Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.testTag("copy_sha1_button"),
+                                ) {
+                                    Text("SHA-1 কপি করুন")
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -232,8 +253,13 @@ fun AuthScreen(
                                 errorMessage = err
                             },
                             scope = scope,
-                            onAuthCancelled = {
+                            onAuthCancelled = { detail ->
                                 isLoading = false
+                                errorMessage = if (detail.isNullOrBlank()) {
+                                    context.getString(R.string.auth_error_cancelled)
+                                } else {
+                                    "${context.getString(R.string.auth_error_cancelled)}\n$detail"
+                                }
                             },
                         )
                     },
