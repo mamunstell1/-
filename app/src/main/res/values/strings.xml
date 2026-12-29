@@ -1,0 +1,78 @@
+<resources>
+    <string name="app_name">মামুন</string>
+    <string name="app_tagline">আপনার ব্যক্তিগত ও নিরাপদ কথোপকথনের জায়গা</string>
+    <string name="sign_in_with_google">Google দিয়ে সাইন ইন করুন</string>
+    <string name="sign_in_subtitle">এন্ড-টু-এন্ড প্রাইভেট হ্যান্ডেল দিয়ে বন্ধুদের সাথে মুহূর্তেই যুক্ত হোন।</string>
+    <string name="feature_realtime_title">রিয়েল-টাইম মেসেজিং</string>
+    <string name="feature_realtime_desc">প্রতিটি বার্তা সাথে সাথে পৌঁছে যাবে</string>
+    <string name="feature_private_title">ব্যক্তিগত হ্যান্ডেল</string>
+    <string name="feature_private_desc">ফোন নম্বর বা ইমেইল ছাড়াই সংযোগ</string>
+    <string name="feature_google_title">নিরাপদ লগইন</string>
+    <string name="feature_google_desc">Google অ্যাকাউন্টে সুরক্ষিত ডেটা</string>
+
+    <string name="tab_chats">বার্তা</string>
+    <string name="tab_contacts">পরিচিতজন</string>
+    <string name="tab_profile">প্রোফাইল</string>
+
+    <string name="new_chat">নতুন চ্যাট</string>
+    <string name="search_chats_hint">নাম বা বার্তা খুঁজুন…</string>
+    <string name="saved_notes_title">সংরক্ষিত নোট</string>
+    <string name="saved_notes_subtitle">নিজের ব্যক্তিগত মেসেজ ও নোট</string>
+    <string name="pinned_label">পিন করা</string>
+    <string name="empty_chats_title">কোনো কথোপকথন নেই</string>
+    <string name="empty_chats_subtitle">প্রিয়জনের @handle দিয়ে প্রথম চ্যাট শুরু করুন অথবা নিজের জন্য সংরক্ষিত নোট লিখুন।</string>
+    <string name="start_chat_action">চ্যাট শুরু করুন</string>
+
+    <string name="find_by_handle_title">@handle দিয়ে খুঁজুন</string>
+    <string name="find_by_handle_hint">যেমন: rahim.a1b2</string>
+    <string name="search_action">খুঁজুন</string>
+    <string name="my_handle_label">আমার হ্যান্ডেল</string>
+    <string name="copy_handle">কপি করুন</string>
+    <string name="handle_copied">হ্যান্ডেল কপি হয়েছে</string>
+    <string name="saved_contacts_title">সংরক্ষিত পরিচিতজন</string>
+    <string name="empty_contacts_title">এখনও কোনো পরিচিতজন নেই</string>
+    <string name="empty_contacts_subtitle">বন্ধুর @handle লিখে খুঁজুন এবং পরিচিতজনে যুক্ত করুন।</string>
+    <string name="user_not_found">এই হ্যান্ডেলে কোনো অ্যাকাউন্ট পাওয়া যায়নি।</string>
+    <string name="save_contact">সংরক্ষণ</string>
+    <string name="remove_contact">বাদ দিন</string>
+
+    <string name="message_input_hint">বার্তা লিখুন…</string>
+    <string name="send_message">বার্তা পাঠান</string>
+    <string name="reply_label">উত্তর</string>
+    <string name="edit_label">সম্পাদনা</string>
+    <string name="copy_label">কপি</string>
+    <string name="delete_label">মুছে ফেলুন</string>
+    <string name="edited_badge">সম্পাদিত</string>
+    <string name="pin_chat">পিন করুন</string>
+    <string name="unpin_chat">আনপিন করুন</string>
+    <string name="mute_chat">মিউট করুন</string>
+    <string name="unmute_chat">আনমিউট করুন</string>
+    <string name="delete_chat">চ্যাট মুছুন</string>
+    <string name="no_messages_yet">প্রথম বার্তা লিখে কথা শুরু করুন</string>
+    <string name="today_label">আজ</string>
+    <string name="yesterday_label">গতকাল</string>
+    <string name="message_copied">বার্তা কপি হয়েছে</string>
+
+    <string name="edit_profile">প্রোফাইল সম্পাদনা</string>
+    <string name="display_name_label">নাম</string>
+    <string name="handle_label">হ্যান্ডেল (ইংরেজি ছোট হাতের অক্ষর)</string>
+    <string name="bio_label">সংক্ষিপ্ত পরিচয়</string>
+    <string name="save_changes">সংরক্ষণ করুন</string>
+    <string name="cancel">বাতিল</string>
+    <string name="sign_out">সাইন আউট</string>
+    <string name="sign_out_confirm_title">সাইন আউট করতে চান?</string>
+    <string name="sign_out_confirm_body">আবার ঢুকতে Google অ্যাকাউন্ট দিয়ে সাইন ইন করতে হবে।</string>
+    <string name="profile_updated">প্রোফাইল হালনাগাদ হয়েছে</string>
+    <string name="handle_taken">এই হ্যান্ডেলটি অন্য কেউ ব্যবহার করছেন।</string>
+    <string name="privacy_card_title">গোপনীয়তা ও নিরাপত্তা</string>
+    <string name="privacy_card_body">আপনার ইমেইল অন্য কোনো ব্যবহারকারী দেখতে পান না। শুধুমাত্র আপনার দেওয়া @handle দিয়েই আপনাকে খুঁজে পাওয়া যাবে।</string>
+
+    <string name="retry">আবার চেষ্টা করুন</string>
+    <string name="back">পেছনে</string>
+    <string name="close">বন্ধ করুন</string>
+    <string name="you_prefix">আপনি: </string>
+    <string name="error_generic">কিছু একটা সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।</string>
+    <string name="auth_error_missing_activity">Google সাইন-ইন চালু করা যায়নি।</string>
+    <string name="auth_error_missing_config">Google সাইন-ইন কনফিগারেশন পাওয়া যায়নি।</string>
+    <string name="auth_error_cancelled">সাইন-ইন বাতিল করা হয়েছে।</string>
+</resources>

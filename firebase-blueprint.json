@@ -1,0 +1,130 @@
+{
+  "entities": {
+    "PrivateUser": {
+      "title": "PrivateUser",
+      "description": "Owner-only private user profile storing PII like email alongside handle and display info.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "displayName": { "type": "string", "description": "User's display name (1..60 chars)." },
+        "email": { "type": "string", "description": "Optional Google account email (owner-only PII)." },
+        "handle": { "type": "string", "description": "Unique lowercase public handle (3..32 chars)." },
+        "avatarUrl": { "type": "string", "description": "Optional profile photo URL." },
+        "bio": { "type": "string", "description": "Optional short status bio (<=140 chars)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["uid", "displayName", "handle", "createdAt", "updatedAt"]
+    },
+    "PublicUser": {
+      "title": "PublicUser",
+      "description": "Non-PII public profile card fetched directly by UID after handle lookup.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "displayName": { "type": "string", "description": "User's public display name (1..60 chars)." },
+        "handle": { "type": "string", "description": "Unique lowercase handle (3..32 chars)." },
+        "avatarUrl": { "type": "string", "description": "Optional profile photo URL." },
+        "bio": { "type": "string", "description": "Optional short bio (<=140 chars)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["uid", "displayName", "handle", "createdAt", "updatedAt"]
+    },
+    "UserHandle": {
+      "title": "UserHandle",
+      "description": "Exact-match handle directory mapping a lowercase handle to a user's UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Display name snapshot." },
+        "avatarUrl": { "type": "string", "description": "Optional profile photo URL." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "Contact": {
+      "title": "Contact",
+      "description": "User-saved personal contact entry scoped under /users/{userId}/contacts.",
+      "type": "object",
+      "properties": {
+        "contactUid": { "type": "string", "description": "Target user's Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Contact display name." },
+        "handle": { "type": "string", "description": "Contact handle." },
+        "avatarUrl": { "type": "string", "description": "Optional avatar URL." },
+        "nickname": { "type": "string", "description": "Optional personal nickname." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["contactUid", "displayName", "handle", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Private 1:1 or saved-notes conversation room between 1 or 2 members.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array", "description": "1 or 2 member UIDs." },
+        "memberNames": { "type": "object", "description": "Map of UID to displayName." },
+        "memberHandles": { "type": "object", "description": "Map of UID to handle." },
+        "memberAvatars": { "type": "object", "description": "Optional map of UID to avatar URL." },
+        "kind": { "type": "string", "enum": ["direct", "saved"], "description": "Conversation type." },
+        "lastMessageText": { "type": "string", "description": "Preview of the latest message (<=300 chars)." },
+        "lastMessageSenderId": { "type": "string", "description": "Sender UID of latest message." },
+        "lastMessageAt": { "type": "string", "format": "date-time", "description": "Timestamp of latest message." },
+        "createdBy": { "type": "string", "description": "Creator UID (immutable)." },
+        "unreadBy": { "type": "array", "description": "Bounded list (0..2) of UIDs with unread messages." },
+        "pinnedBy": { "type": "array", "description": "Bounded list (0..2) of UIDs who pinned this chat." },
+        "mutedBy": { "type": "array", "description": "Bounded list (0..2) of UIDs who muted this chat." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["memberUids", "memberNames", "memberHandles", "kind", "lastMessageText", "lastMessageSenderId", "lastMessageAt", "createdBy", "unreadBy", "pinnedBy", "mutedBy", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Message inside a conversation with denormalized memberUids for flat rule evaluation.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "description": "Parent conversation ID." },
+        "senderId": { "type": "string", "description": "Author Firebase Auth UID." },
+        "memberUids": { "type": "array", "description": "Denormalized list of 1..2 member UIDs." },
+        "text": { "type": "string", "description": "Message body (1..2000 chars)." },
+        "replyToText": { "type": "string", "description": "Optional quoted message preview (<=200 chars)." },
+        "replyToSenderName": { "type": "string", "description": "Optional quoted sender name (<=60 chars)." },
+        "reaction": { "type": "string", "description": "Optional single emoji reaction (<=16 chars)." },
+        "messageType": { "type": "string", "enum": ["text", "note"], "description": "Message kind." },
+        "edited": { "type": "boolean", "description": "Optional flag indicating edited message." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["conversationId", "senderId", "memberUids", "text", "messageType", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateUser" },
+      "description": "Owner-only private user profile including email PII."
+    },
+    "/users/{userId}/contacts/{contactUid}": {
+      "schema": { "$ref": "#/entities/Contact" },
+      "description": "Owner-only saved personal contacts."
+    },
+    "/publicUsers/{userId}": {
+      "schema": { "$ref": "#/entities/PublicUser" },
+      "description": "Non-PII public profile card fetched directly by UID."
+    },
+    "/handles/{handle}": {
+      "schema": { "$ref": "#/entities/UserHandle" },
+      "description": "Exact-match handle directory mapping lowercase handle to UID."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Private 1:1 and saved-note conversation rooms."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Messages belonging to a conversation, with denormalized memberUids."
+    }
+  }
+}

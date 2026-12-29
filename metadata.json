@@ -1,0 +1,6 @@
+{
+  "name": "মামুন",
+  "description": "আপনার প্রিয়জনদের সাথে নিরাপদ ও রিয়েল-টাইম ব্যক্তিগত মেসেজিং অ্যাপ।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
