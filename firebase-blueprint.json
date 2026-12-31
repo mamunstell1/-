@@ -8,6 +8,7 @@
         "uid": { "type": "string", "description": "Firebase Auth UID matching document ID." },
         "displayName": { "type": "string", "description": "User's display name (1..60 chars)." },
         "email": { "type": "string", "description": "Optional Google account email (owner-only PII)." },
+        "phoneNumber": { "type": "string", "description": "Optional phone number for calling/contact (owner-only PII, <=20 chars)." },
         "handle": { "type": "string", "description": "Unique lowercase public handle (3..32 chars)." },
         "avatarUrl": { "type": "string", "description": "Optional profile photo URL." },
         "bio": { "type": "string", "description": "Optional short status bio (<=140 chars)." },
@@ -54,6 +55,7 @@
         "handle": { "type": "string", "description": "Contact handle." },
         "avatarUrl": { "type": "string", "description": "Optional avatar URL." },
         "nickname": { "type": "string", "description": "Optional personal nickname." },
+        "phoneNumber": { "type": "string", "description": "Optional phone number for direct dialer calling (owner-only, <=20 chars)." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
       },
@@ -93,12 +95,49 @@
         "replyToText": { "type": "string", "description": "Optional quoted message preview (<=200 chars)." },
         "replyToSenderName": { "type": "string", "description": "Optional quoted sender name (<=60 chars)." },
         "reaction": { "type": "string", "description": "Optional single emoji reaction (<=16 chars)." },
-        "messageType": { "type": "string", "enum": ["text", "note"], "description": "Message kind." },
+        "messageType": { "type": "string", "enum": ["text", "note", "call"], "description": "Message kind." },
         "edited": { "type": "boolean", "description": "Optional flag indicating edited message." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
       },
       "required": ["conversationId", "senderId", "memberUids", "text", "messageType", "createdAt", "updatedAt"]
+    },
+    "UserCallLog": {
+      "title": "UserCallLog",
+      "description": "Owner-only personal call history entry for audio, video, and dialer calls.",
+      "type": "object",
+      "properties": {
+        "peerUid": { "type": "string", "description": "Optional peer Firebase Auth UID." },
+        "peerName": { "type": "string", "description": "Display name or number of the peer (1..60 chars)." },
+        "peerHandle": { "type": "string", "description": "Optional peer handle (<=32 chars)." },
+        "phoneNumber": { "type": "string", "description": "Optional dialed phone number (<=20 chars)." },
+        "conversationId": { "type": "string", "description": "Optional related conversation ID (<=128 chars)." },
+        "callType": { "type": "string", "enum": ["audio", "video", "dialer"], "description": "Kind of call." },
+        "direction": { "type": "string", "enum": ["outgoing", "incoming", "missed"], "description": "Direction of call." },
+        "status": { "type": "string", "enum": ["completed", "missed", "declined", "dialed", "ringing"], "description": "Call outcome status." },
+        "durationSeconds": { "type": "integer", "description": "Call duration in seconds (0..86400)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["peerName", "callType", "direction", "status", "durationSeconds", "createdAt", "updatedAt"]
+    },
+    "CallSignal": {
+      "title": "CallSignal",
+      "description": "Real-time call signaling document inside a conversation with denormalized memberUids.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "description": "Parent conversation ID." },
+        "memberUids": { "type": "array", "description": "Denormalized list of 1..2 member UIDs." },
+        "callerId": { "type": "string", "description": "Caller Firebase Auth UID." },
+        "callerName": { "type": "string", "description": "Caller display name (1..60 chars)." },
+        "callerAvatar": { "type": "string", "description": "Optional caller avatar URL (<=500 chars)." },
+        "calleeId": { "type": "string", "description": "Callee Firebase Auth UID." },
+        "callType": { "type": "string", "enum": ["audio", "video"], "description": "Call type." },
+        "status": { "type": "string", "enum": ["ringing", "answered", "declined", "ended", "missed"], "description": "Live signaling state." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["conversationId", "memberUids", "callerId", "callerName", "calleeId", "callType", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -109,6 +148,10 @@
     "/users/{userId}/contacts/{contactUid}": {
       "schema": { "$ref": "#/entities/Contact" },
       "description": "Owner-only saved personal contacts."
+    },
+    "/users/{userId}/calls/{callId}": {
+      "schema": { "$ref": "#/entities/UserCallLog" },
+      "description": "Owner-only personal call history logs."
     },
     "/publicUsers/{userId}": {
       "schema": { "$ref": "#/entities/PublicUser" },
@@ -125,6 +168,10 @@
     "/conversations/{conversationId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/Message" },
       "description": "Messages belonging to a conversation, with denormalized memberUids."
+    },
+    "/conversations/{conversationId}/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallSignal" },
+      "description": "Real-time call signaling events for a conversation, with denormalized memberUids."
     }
   }
 }

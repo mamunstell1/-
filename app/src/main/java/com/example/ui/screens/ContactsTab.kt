@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AlternateEmail
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Search
@@ -58,6 +59,7 @@ import com.example.data.UiState
 import com.example.ui.ContactSearchState
 import com.example.ui.components.EmptyInboxArtwork
 import com.example.ui.components.UserAvatar
+import com.example.ui.components.launchSystemDialer
 
 @Composable
 fun ContactsTab(
@@ -69,10 +71,13 @@ fun ContactsTab(
     onSaveContact: (PublicUser) -> Unit,
     onStartChatWithContact: (Contact) -> Unit,
     onRemoveContact: (String) -> Unit,
+    onDialContact: (Contact, String) -> Unit = { _, _ -> },
+    onSaveContactPhone: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var handleInput by remember { mutableStateOf("") }
+    var phonePromptContact by remember { mutableStateOf<Contact?>(null) }
     val copiedMsg = stringResource(R.string.handle_copied)
 
     LazyColumn(
@@ -346,9 +351,33 @@ fun ContactsTab(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "@${contact.handle}",
+                                        text = if (contact.phoneNumber.isNotBlank()) {
+                                            "@${contact.handle} • ${contact.phoneNumber}"
+                                        } else {
+                                            "@${contact.handle}"
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (contact.phoneNumber.isNotBlank()) {
+                                            if (launchSystemDialer(context, contact.phoneNumber)) {
+                                                onDialContact(contact, contact.phoneNumber)
+                                            }
+                                        } else {
+                                            phonePromptContact = contact
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("call_contact_${contact.contactUid}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Call,
+                                        contentDescription = stringResource(R.string.voice_call),
+                                        tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }
                                 IconButton(
@@ -381,5 +410,20 @@ fun ContactsTab(
                 }
             }
         }
+    }
+
+    phonePromptContact?.let { target ->
+        PhoneNumberPromptDialog(
+            title = target.nickname.ifBlank { target.displayName },
+            initialPhone = target.phoneNumber,
+            onDismiss = { phonePromptContact = null },
+            onConfirmDial = { phone ->
+                phonePromptContact = null
+                onSaveContactPhone(target.contactUid, phone)
+                if (launchSystemDialer(context, phone)) {
+                    onDialContact(target, phone)
+                }
+            },
+        )
     }
 }

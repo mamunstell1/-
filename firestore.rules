@@ -38,11 +38,12 @@ service cloud.firestore {
       return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
              isValidHandle(data.handle) &&
-             isOptionalString(data, 'email', 120) &&
-             isOptionalString(data, 'avatarUrl', 500) &&
-             isOptionalString(data, 'bio', 140) &&
-             isTimestampBound(data.createdAt) &&
-             isTimestampBound(data.updatedAt);
+              isOptionalString(data, 'email', 120) &&
+              isOptionalString(data, 'phoneNumber', 20) &&
+              isOptionalString(data, 'avatarUrl', 500) &&
+              isOptionalString(data, 'bio', 140) &&
+              isTimestampBound(data.createdAt) &&
+              isTimestampBound(data.updatedAt);
     }
 
     function isValidPublicUser(data) {
@@ -69,6 +70,7 @@ service cloud.firestore {
              isValidHandle(data.handle) &&
              isOptionalString(data, 'avatarUrl', 500) &&
              isOptionalString(data, 'nickname', 60) &&
+             isOptionalString(data, 'phoneNumber', 20) &&
              isTimestampBound(data.createdAt) &&
              isTimestampBound(data.updatedAt);
     }
@@ -105,8 +107,35 @@ service cloud.firestore {
              isOptionalString(data, 'replyToText', 200) &&
              isOptionalString(data, 'replyToSenderName', 60) &&
              isOptionalString(data, 'reaction', 16) &&
-             data.messageType in ['text', 'note'] &&
+             data.messageType in ['text', 'note', 'call'] &&
              (!('edited' in data) || data.edited is bool) &&
+             isTimestampBound(data.createdAt) &&
+             isTimestampBound(data.updatedAt);
+    }
+
+    function isValidUserCallLog(data) {
+      return isOptionalString(data, 'peerUid', 128) &&
+             data.peerName is string && data.peerName.size() >= 1 && data.peerName.size() <= 60 &&
+             isOptionalString(data, 'peerHandle', 32) &&
+             isOptionalString(data, 'phoneNumber', 20) &&
+             isOptionalString(data, 'conversationId', 128) &&
+             data.callType in ['audio', 'video', 'dialer'] &&
+             data.direction in ['outgoing', 'incoming', 'missed'] &&
+             data.status in ['completed', 'missed', 'declined', 'dialed', 'ringing'] &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
+             isTimestampBound(data.createdAt) &&
+             isTimestampBound(data.updatedAt);
+    }
+
+    function isValidCallSignal(data) {
+      return data.conversationId is string && isValidId(data.conversationId) &&
+             isBoundedUidList(data.memberUids, 1, 2) &&
+             data.callerId is string && isValidId(data.callerId) &&
+             data.callerName is string && data.callerName.size() >= 1 && data.callerName.size() <= 60 &&
+             isOptionalString(data, 'callerAvatar', 500) &&
+             data.calleeId is string && isValidId(data.calleeId) &&
+             data.callType in ['audio', 'video'] &&
+             data.status in ['ringing', 'answered', 'declined', 'ended', 'missed'] &&
              isTimestampBound(data.createdAt) &&
              isTimestampBound(data.updatedAt);
     }
@@ -121,14 +150,14 @@ service cloud.firestore {
                        isValidPrivateUser(incoming()) &&
                        incoming().uid == request.auth.uid &&
                        incoming().keys().hasAll(['uid', 'displayName', 'handle', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['uid', 'displayName', 'email', 'handle', 'avatarUrl', 'bio', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['uid', 'displayName', 'email', 'phoneNumber', 'handle', 'avatarUrl', 'bio', 'createdAt', 'updatedAt']);
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
                        isValidPrivateUser(incoming()) &&
                        request.auth.uid == userId &&
                        incoming().uid == existing().uid &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'handle', 'avatarUrl', 'bio', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phoneNumber', 'handle', 'avatarUrl', 'bio', 'updatedAt']);
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
 
       // Saved personal contacts subcollection (owner-scoped wildcard)
@@ -142,7 +171,7 @@ service cloud.firestore {
                          isValidContact(incoming()) &&
                          incoming().contactUid == contactUid &&
                          incoming().keys().hasAll(['contactUid', 'displayName', 'handle', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['contactUid', 'displayName', 'handle', 'avatarUrl', 'nickname', 'createdAt', 'updatedAt']);
+                         incoming().keys().hasOnly(['contactUid', 'displayName', 'handle', 'avatarUrl', 'nickname', 'phoneNumber', 'createdAt', 'updatedAt']);
         allow update: if isSignedIn() &&
                          isValidId(userId) &&
                          isValidId(contactUid) &&
@@ -150,8 +179,36 @@ service cloud.firestore {
                          request.auth.uid == userId &&
                          incoming().contactUid == existing().contactUid &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handle', 'avatarUrl', 'nickname', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handle', 'avatarUrl', 'nickname', 'phoneNumber', 'updatedAt']);
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(contactUid) && request.auth.uid == userId;
+      }
+
+      // Personal call logs subcollection (owner-only)
+      match /calls/{callId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(callId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(callId) &&
+                         request.auth.uid == userId &&
+                         isValidUserCallLog(incoming()) &&
+                         incoming().keys().hasAll([
+                           'peerName', 'callType', 'direction', 'status',
+                           'durationSeconds', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'peerUid', 'peerName', 'peerHandle', 'phoneNumber', 'conversationId',
+                           'callType', 'direction', 'status', 'durationSeconds',
+                           'createdAt', 'updatedAt'
+                         ]);
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(callId) &&
+                         request.auth.uid == userId &&
+                         isValidUserCallLog(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'durationSeconds', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(callId) && request.auth.uid == userId;
       }
     }
 
@@ -286,6 +343,49 @@ service cloud.firestore {
                          isValidId(conversationId) &&
                          isValidId(messageId) &&
                          existing().senderId == request.auth.uid;
+      }
+
+      // Real-time call signaling subcollection (denormalized memberUids for flat list evaluation)
+      match /calls/{callId} {
+        allow get: if isSignedIn() && isValidId(conversationId) && isValidId(callId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && isValidId(conversationId) && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(conversationId) &&
+                         isValidId(callId) &&
+                         isValidCallSignal(incoming()) &&
+                         incoming().conversationId == conversationId &&
+                         incoming().callerId == request.auth.uid &&
+                         incoming().status == 'ringing' &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().calleeId in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'conversationId', 'memberUids', 'callerId', 'callerName',
+                           'calleeId', 'callType', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'conversationId', 'memberUids', 'callerId', 'callerName',
+                           'callerAvatar', 'calleeId', 'callType', 'status',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.memberUids &&
+                         incoming().memberUids == get(/databases/$(database)/documents/conversations/$(conversationId)).data.memberUids;
+        allow update: if isSignedIn() &&
+                         isValidId(conversationId) &&
+                         isValidId(callId) &&
+                         isValidCallSignal(incoming()) &&
+                         request.auth.uid in existing().memberUids &&
+                         incoming().conversationId == existing().conversationId &&
+                         incoming().memberUids == existing().memberUids &&
+                         incoming().callerId == existing().callerId &&
+                         incoming().calleeId == existing().calleeId &&
+                         incoming().callType == existing().callType &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isSignedIn() &&
+                         isValidId(conversationId) &&
+                         isValidId(callId) &&
+                         existing().callerId == request.auth.uid;
       }
     }
   }

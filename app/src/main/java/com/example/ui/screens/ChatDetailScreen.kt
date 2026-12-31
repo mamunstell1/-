@@ -42,12 +42,14 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -84,6 +86,7 @@ import com.example.R
 import com.example.data.Conversation
 import com.example.data.ConversationKind
 import com.example.data.Message
+import com.example.data.MessageType
 import com.example.data.UiState
 import com.example.ui.components.TimeFormatter
 import com.example.ui.components.UserAvatar
@@ -111,6 +114,8 @@ fun ChatDetailScreen(
     onToggleMute: () -> Unit,
     onDeleteSavedConversation: () -> Unit,
     onMarkRead: () -> Unit,
+    onStartVoiceCall: () -> Unit = {},
+    onStartVideoCall: () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
 
@@ -195,6 +200,28 @@ fun ChatDetailScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (!isSaved) {
+                    IconButton(
+                        onClick = onStartVoiceCall,
+                        modifier = Modifier.testTag("chat_voice_call_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Call,
+                            contentDescription = stringResource(R.string.voice_call),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(
+                        onClick = onStartVideoCall,
+                        modifier = Modifier.testTag("chat_video_call_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Videocam,
+                            contentDescription = stringResource(R.string.video_call),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 Box {
                     IconButton(
@@ -357,16 +384,52 @@ fun ChatDetailScreen(
                                 }
 
                                 item(key = message.id.ifBlank { "tmp_$index" }) {
-                                    val isMine = message.senderId == currentUserId
-                                    val readByOther = isMine && !isSaved &&
-                                        conversation.memberUids.any { it != currentUserId && !conversation.unreadBy.contains(it) }
-                                    MessageBubble(
-                                        message = message,
-                                        isMine = isMine,
-                                        isDark = isDark,
-                                        readByOther = readByOther,
-                                        onTapOrLongPress = { actionTarget = message },
-                                    )
+                                    if (MessageType.fromWire(message.messageType) == MessageType.CALL) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 4.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                                shape = RoundedCornerShape(16.dp),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (message.text.contains("ভিডিও")) {
+                                                            Icons.Rounded.Videocam
+                                                        } else {
+                                                            Icons.Rounded.Call
+                                                        },
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Text(
+                                                        text = "${message.text} • ${TimeFormatter.formatMessageTime(message.createdAt)}",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        val isMine = message.senderId == currentUserId
+                                        val readByOther = isMine && !isSaved &&
+                                            conversation.memberUids.any { it != currentUserId && !conversation.unreadBy.contains(it) }
+                                        MessageBubble(
+                                            message = message,
+                                            isMine = isMine,
+                                            isDark = isDark,
+                                            readByOther = readByOther,
+                                            onTapOrLongPress = { actionTarget = message },
+                                        )
+                                    }
                                 }
                             }
                         }

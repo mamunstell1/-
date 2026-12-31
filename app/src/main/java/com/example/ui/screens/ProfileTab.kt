@@ -19,11 +19,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -52,6 +54,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -64,7 +67,7 @@ import com.example.ui.components.UserAvatar
 fun ProfileTab(
     profileState: UiState<PrivateUser?>,
     isBusy: Boolean,
-    onUpdateProfile: (name: String, handle: String, bio: String, onSuccess: () -> Unit) -> Unit,
+    onUpdateProfile: (name: String, handle: String, bio: String, phoneNumber: String, onSuccess: () -> Unit) -> Unit,
     onOpenSavedNotes: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
@@ -198,6 +201,25 @@ fun ProfileTab(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                                 )
                             }
+                            if (!profile?.phoneNumber.isNullOrBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Phone,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = profile?.phoneNumber.orEmpty(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
                             Spacer(Modifier.height(18.dp))
                             Button(
                                 onClick = { showEditSheet = true },
@@ -288,6 +310,12 @@ fun ProfileTab(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = stringResource(R.string.phone_login_info_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                )
                             }
                         }
                     }
@@ -324,8 +352,8 @@ fun ProfileTab(
             profile = currentProfile,
             isBusy = isBusy,
             onDismiss = { showEditSheet = false },
-            onSave = { name, handle, bio ->
-                onUpdateProfile(name, handle, bio) { showEditSheet = false }
+            onSave = { name, handle, bio, phone ->
+                onUpdateProfile(name, handle, bio, phone) { showEditSheet = false }
             },
         )
     }
@@ -365,12 +393,13 @@ private fun EditProfileSheet(
     profile: PrivateUser,
     isBusy: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit,
+    onSave: (String, String, String, String) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by remember(profile.displayName) { mutableStateOf(profile.displayName) }
     var handle by remember(profile.handle) { mutableStateOf(profile.handle) }
     var bio by remember(profile.bio) { mutableStateOf(profile.bio) }
+    var phone by remember(profile.phoneNumber) { mutableStateOf(profile.phoneNumber) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -409,6 +438,20 @@ private fun EditProfileSheet(
                     .testTag("edit_handle_input"),
             )
             OutlinedTextField(
+                value = phone,
+                onValueChange = { if (it.length <= 20) phone = it },
+                label = { Text(stringResource(R.string.phone_number_label)) },
+                placeholder = { Text(stringResource(R.string.phone_number_hint)) },
+                leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
+                supportingText = { Text(stringResource(R.string.phone_private_note)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_phone_input"),
+            )
+            OutlinedTextField(
                 value = bio,
                 onValueChange = { if (it.length <= 140) bio = it },
                 label = { Text(stringResource(R.string.bio_label)) },
@@ -421,7 +464,7 @@ private fun EditProfileSheet(
             )
             Spacer(Modifier.height(4.dp))
             Button(
-                onClick = { onSave(name, handle, bio) },
+                onClick = { onSave(name, handle, bio, phone) },
                 enabled = !isBusy && name.isNotBlank() && handle.isNotBlank(),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier

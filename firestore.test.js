@@ -422,3 +422,295 @@ test("Conversations and messages enforce member isolation, reactions, edits, and
     aliceDb.collection("conversations").doc(SAVED_CONV_ID).delete()
   );
 });
+
+test("Private phoneNumber stays owner-only and enforces max length", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = pastDate(5000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "আয়েশা",
+      handle: "ayesha.r",
+      phoneNumber: "+8801712345678",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Oversized phoneNumber rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      phoneNumber: "123456789012345678901",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Bob cannot read Alice's private profile phoneNumber
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
+
+  // PublicUsers rejects phoneNumber ghost field
+  await assertFails(
+    aliceDb.collection("publicUsers").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "আয়েশা",
+      handle: "ayesha.r",
+      phoneNumber: "+8801712345678",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Owner-only contact phoneNumber allowed, cross-user denied
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("contacts")
+      .doc(BOB_UID)
+      .set({
+        contactUid: BOB_UID,
+        displayName: "রাফি",
+        handle: "rafi.a",
+        phoneNumber: "+8801812345678",
+        createdAt: created,
+        updatedAt: created,
+      })
+  );
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("contacts")
+      .doc(BOB_UID)
+      .update({
+        phoneNumber: "+8801911111111",
+        updatedAt: pastDate(1000),
+      })
+  );
+});
+
+test("Personal call logs and conversation call signaling enforce strict isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  const created = pastDate(8000);
+
+  // Personal call logs: empty list works for owner, denied for other user
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("calls").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("calls").get()
+  );
+
+  // Create dialer log and update status + duration
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("calls")
+      .doc("log_001")
+      .set({
+        peerName: "রাফি",
+        phoneNumber: "+8801712345678",
+        callType: "dialer",
+        direction: "outgoing",
+        status: "dialed",
+        durationSeconds: 0,
+        createdAt: pastDate(4000),
+        updatedAt: pastDate(4000),
+      })
+  );
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("calls")
+      .doc("log_001")
+      .update({
+        status: "completed",
+        durationSeconds: 45,
+        updatedAt: pastDate(1000),
+      })
+  );
+  // Reject invalid duration
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("calls")
+      .doc("log_001")
+      .update({
+        durationSeconds: -5,
+        updatedAt: pastDate(500),
+      })
+  );
+  // Bob cannot read or delete Alice's call log
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("calls").doc("log_001").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("calls").doc("log_001").delete()
+  );
+
+  // Setup conversation for signaling
+  await assertSucceeds(
+    aliceDb.collection("conversations").doc(CONV_ID).set({
+      memberUids: [ALICE_UID, BOB_UID],
+      memberNames: { [ALICE_UID]: "আয়েশা", [BOB_UID]: "রাফি" },
+      memberHandles: { [ALICE_UID]: "ayesha.r", [BOB_UID]: "rafi.a" },
+      kind: "direct",
+      lastMessageText: "",
+      lastMessageSenderId: "",
+      lastMessageAt: created,
+      createdBy: ALICE_UID,
+      unreadBy: [],
+      pinnedBy: [],
+      mutedBy: [],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Call event messageType: 'call' allowed
+  await assertSucceeds(
+    aliceDb
+      .collection("conversations")
+      .doc(CONV_ID)
+      .collection("messages")
+      .doc("call_msg_001")
+      .set({
+        conversationId: CONV_ID,
+        senderId: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        text: "ভয়েস কল শুরু হয়েছে",
+        messageType: "call",
+        createdAt: pastDate(3000),
+        updatedAt: pastDate(3000),
+      })
+  );
+
+  // Reject creating call signal with non-ringing status
+  await assertFails(
+    aliceDb
+      .collection("conversations")
+      .doc(CONV_ID)
+      .collection("calls")
+      .doc("sig_bad")
+      .set({
+        conversationId: CONV_ID,
+        memberUids: [ALICE_UID, BOB_UID],
+        callerId: ALICE_UID,
+        callerName: "আয়েশা",
+        calleeId: BOB_UID,
+        callType: "audio",
+        status: "answered",
+        createdAt: pastDate(2000),
+        updatedAt: pastDate(2000),
+      })
+  );
+
+  // Valid ringing call signal created by Alice
+  await assertSucceeds(
+    aliceDb
+      .collection("conversations")
+      .doc(CONV_ID)
+      .collection("calls")
+      .doc("sig_001")
+      .set({
+        conversationId: CONV_ID,
+        memberUids: [ALICE_UID, BOB_UID],
+        callerId: ALICE_UID,
+        callerName: "আয়েশা",
+        calleeId: BOB_UID,
+        callType: "video",
+        status: "ringing",
+        createdAt: pastDate(2000),
+        updatedAt: pastDate(2000),
+      })
+  );
+
+  // Bob can list matching memberUids calls and update status
+  await assertSucceeds(
+    bobDb
+      .collection("conversations")
+      .doc(CONV_ID)
+      .collection("calls")
+      .where("memberUids", "array-contains", BOB_UID)
+      .get()
+  );
+  await assertSucceeds(
+    bobDb
+      .collection("conversations")
+      .doc(CONV_ID)
+      .collection("calls")
+      .doc("sig_001")
+      .update({
+        status: "answered",
+        updatedAt: pastDate(1000),
+      })
+  );
+
+  // Bob cannot mutate callerName or delete Alice's signal
+  await assertFails(
+    bobDb
+      .collection("conversations")
+      .doc(CONV_ID)
+      .collection("calls")
+      .doc("sig_001")
+      .update({
+        callerName: "Spoofed",
+        status: "ended",
+        updatedAt: pastDate(500),
+      })
+  );
+  await assertFails(
+    bobDb
+      .collection("conversations")
+      .doc(CONV_ID)
+      .collection("calls")
+      .doc("sig_001")
+      .delete()
+  );
+
+  // Charlie cannot read, spoof list, or update call signals
+  await assertFails(
+    charlieDb
+      .collection("conversations")
+      .doc(CONV_ID)
+      .collection("calls")
+      .doc("sig_001")
+      .get()
+  );
+  await assertFails(
+    charlieDb
+      .collection("conversations")
+      .doc(CONV_ID)
+      .collection("calls")
+      .where("memberUids", "array-contains", ALICE_UID)
+      .get()
+  );
+  await assertFails(
+    charlieDb
+      .collection("conversations")
+      .doc(CONV_ID)
+      .collection("calls")
+      .doc("sig_001")
+      .update({
+        status: "declined",
+        updatedAt: pastDate(500),
+      })
+  );
+
+  // Caller can delete own signal
+  await assertSucceeds(
+    aliceDb
+      .collection("conversations")
+      .doc(CONV_ID)
+      .collection("calls")
+      .doc("sig_001")
+      .delete()
+  );
+});

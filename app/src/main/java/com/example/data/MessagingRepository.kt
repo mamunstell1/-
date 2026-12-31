@@ -161,6 +161,7 @@ class MessagingRepository(
         newDisplayName: String,
         newHandleRaw: String,
         newBio: String,
+        newPhoneNumberRaw: String = currentProfile.phoneNumber,
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: "unauthenticated"
         val userPath = "users/$uid"
@@ -174,6 +175,15 @@ class MessagingRepository(
                 "হ্যান্ডেল ৩–৩২ অক্ষরের ছোট ইংরেজি অক্ষর, সংখ্যা বা ._ হতে হবে।"
             }
             val cleanBio = newBio.trim().take(140)
+            val cleanPhone = if (newPhoneNumberRaw.isBlank()) {
+                ""
+            } else {
+                val normalized = PhoneUtils.normalize(newPhoneNumberRaw)
+                require(PhoneUtils.isValid(normalized)) {
+                    "সঠিক মোবাইল নম্বর লিখুন (কমপক্ষে ৬টি সংখ্যা)।"
+                }
+                normalized
+            }
             val oldHandle = currentProfile.handle
 
             if (cleanHandle != oldHandle) {
@@ -188,6 +198,7 @@ class MessagingRepository(
                 "displayName" to cleanName,
                 "handle" to cleanHandle,
                 "bio" to cleanBio,
+                "phoneNumber" to cleanPhone,
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             val publicUpdates = mapOf(
@@ -307,6 +318,36 @@ class MessagingRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateContactPhone(contactUid: String, phoneRaw: String): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/contacts/$contactUid"
+        return try {
+            val uid = requireUserId()
+            val cleanPhone = if (phoneRaw.isBlank()) {
+                ""
+            } else {
+                val normalized = PhoneUtils.normalize(phoneRaw)
+                require(PhoneUtils.isValid(normalized)) {
+                    "সঠিক মোবাইল নম্বর লিখুন (কমপক্ষে ৬টি সংখ্যা)।"
+                }
+                normalized
+            }
+            val ref = db.collection("users").document(uid).collection("contacts").document(contactUid)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "phoneNumber" to cleanPhone,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -669,6 +710,271 @@ class MessagingRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Calls & Signaling ---
+
+    fun observeCallLogs(userId: String): Flow<List<UserCallLog>> = flow {
+        val path = "users/$userId/calls"
+        emitAll(
+            db.collection("users").document(userId).collection("calls")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        UserCallLog::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .logFirestoreErrors(userId, OperationType.LIST, path)
+        )
+    }
+
+    suspend fun recordCallLog(
+        peerUid: String = "",
+        peerName: String,
+        peerHandle: String = "",
+        phoneNumber: String = "",
+        conversationId: String = "",
+        callType: CallType,
+        direction: CallDirection,
+        status: CallLogStatus,
+        durationSeconds: Int = 0,
+    ): Result<String> {
+        val uid = auth.currentUser?.uid ?: "unauthenticated"
+        val path = "users/$uid/calls"
+        return try {
+            val activeUid = requireUserId()
+            val ref = db.collection("users").document(activeUid).collection("calls").document()
+            val cleanName = peerName.trim().take(60).ifBlank { phoneNumber.ifBlank { "অজানা" } }
+            val payload = mapOf(
+                "peerUid" to peerUid.take(128).ifBlank { null },
+                "peerName" to cleanName,
+                "peerHandle" to peerHandle.take(32).ifBlank { null },
+                "phoneNumber" to PhoneUtils.normalize(phoneNumber).ifBlank { null },
+                "conversationId" to conversationId.take(128).ifBlank { null },
+                "callType" to callType.wireValue,
+                "direction" to direction.wireValue,
+                "status" to status.wireValue,
+                "durationSeconds" to durationSeconds.coerceIn(0, 86400),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ).filterValues { it != null } as Map<String, Any>
+            ref.set(payload).await()
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCallLog(
+        logId: String,
+        status: CallLogStatus,
+        durationSeconds: Int,
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: "unauthenticated"
+        val path = "users/$uid/calls/$logId"
+        return try {
+            val activeUid = requireUserId()
+            db.collection("users").document(activeUid).collection("calls").document(logId)
+                .update(
+                    mapOf(
+                        "status" to status.wireValue,
+                        "durationSeconds" to durationSeconds.coerceIn(0, 86400),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCallLog(logId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: "unauthenticated"
+        val path = "users/$uid/calls/$logId"
+        return try {
+            val activeUid = requireUserId()
+            db.collection("users").document(activeUid).collection("calls").document(logId)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun startCallSignal(
+        conversation: Conversation,
+        myProfile: PrivateUser,
+        callType: CallType,
+        peerPhoneNumber: String = "",
+    ): Result<Pair<CallSignal, String>> {
+        val convId = conversation.id
+        val path = "conversations/$convId/calls"
+        return try {
+            val activeUid = requireUserId()
+            val calleeId = conversation.otherMemberUid(activeUid)
+            require(calleeId != activeUid && conversation.memberUids.contains(calleeId)) {
+                "এই চ্যাটে কল করা যাবে না।"
+            }
+            val safeCallType = if (callType == CallType.VIDEO) CallType.VIDEO else CallType.AUDIO
+            val signalRef = db.collection("conversations").document(convId)
+                .collection("calls").document()
+            val callerName = myProfile.displayName.trim().take(60).ifBlank { "মামুন ব্যবহারকারী" }
+
+            val signalPayload = mapOf(
+                "conversationId" to convId,
+                "memberUids" to conversation.memberUids,
+                "callerId" to activeUid,
+                "callerName" to callerName,
+                "callerAvatar" to myProfile.avatarUrl.take(500).ifBlank { null },
+                "calleeId" to calleeId,
+                "callType" to safeCallType.wireValue,
+                "status" to CallSignalStatus.RINGING.wireValue,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ).filterValues { it != null } as Map<String, Any>
+
+            val callEventText = if (safeCallType == CallType.VIDEO) {
+                "ভিডিও কল শুরু হয়েছে"
+            } else {
+                "ভয়েস কল শুরু হয়েছে"
+            }
+            val msgRef = db.collection("conversations").document(convId)
+                .collection("messages").document()
+            val msgPayload = mapOf(
+                "conversationId" to convId,
+                "senderId" to activeUid,
+                "memberUids" to conversation.memberUids,
+                "text" to callEventText,
+                "messageType" to MessageType.CALL.wireValue,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+
+            val otherMembers = conversation.memberUids.filterNot { it == activeUid }
+            val convUpdates = mapOf(
+                "lastMessageText" to callEventText,
+                "lastMessageSenderId" to activeUid,
+                "lastMessageAt" to FieldValue.serverTimestamp(),
+                "unreadBy" to otherMembers,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+
+            val peerName = conversation.memberNames[calleeId].orEmpty()
+                .ifBlank { conversation.memberHandles[calleeId].orEmpty() }
+                .ifBlank { "অজানা" }
+            val logRef = db.collection("users").document(activeUid).collection("calls").document()
+            val logPayload = mapOf(
+                "peerUid" to calleeId,
+                "peerName" to peerName.take(60),
+                "peerHandle" to conversation.memberHandles[calleeId].orEmpty().take(32).ifBlank { null },
+                "phoneNumber" to PhoneUtils.normalize(peerPhoneNumber).ifBlank { null },
+                "conversationId" to convId,
+                "callType" to safeCallType.wireValue,
+                "direction" to CallDirection.OUTGOING.wireValue,
+                "status" to CallLogStatus.RINGING.wireValue,
+                "durationSeconds" to 0,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ).filterValues { it != null } as Map<String, Any>
+
+            val batch = db.batch()
+            batch.set(signalRef, signalPayload)
+            batch.set(msgRef, msgPayload)
+            batch.update(db.collection("conversations").document(convId), convUpdates)
+            batch.set(logRef, logPayload)
+            batch.commit().await()
+
+            val createdSignal = CallSignal(
+                id = signalRef.id,
+                conversationId = convId,
+                memberUids = conversation.memberUids,
+                callerId = activeUid,
+                callerName = callerName,
+                callerAvatar = myProfile.avatarUrl.take(500),
+                calleeId = calleeId,
+                callType = safeCallType.wireValue,
+                status = CallSignalStatus.RINGING.wireValue,
+            )
+            Result.success(createdSignal to logRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeConversationCalls(conversationId: String, userId: String): Flow<List<CallSignal>> = flow {
+        val path = "conversations/$conversationId/calls"
+        emitAll(
+            db.collection("conversations").document(conversationId)
+                .collection("calls")
+                .whereArrayContains("memberUids", userId)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        CallSignal::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .logFirestoreErrors(userId, OperationType.LIST, path)
+        )
+    }
+
+    fun observeCallSignal(
+        conversationId: String,
+        signalId: String,
+        userId: String,
+    ): Flow<CallSignal?> = flow {
+        val path = "conversations/$conversationId/calls/$signalId"
+        emitAll(
+            db.collection("conversations").document(conversationId)
+                .collection("calls").document(signalId)
+                .snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) null
+                    else snapshot.toObject(
+                        CallSignal::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .logFirestoreErrors(userId, OperationType.GET, path)
+        )
+    }
+
+    suspend fun updateCallSignalStatus(
+        conversationId: String,
+        signalId: String,
+        newStatus: CallSignalStatus,
+    ): Result<Unit> {
+        val path = "conversations/$conversationId/calls/$signalId"
+        return try {
+            requireUserId()
+            db.collection("conversations").document(conversationId)
+                .collection("calls").document(signalId)
+                .update(
+                    mapOf(
+                        "status" to newStatus.wireValue,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

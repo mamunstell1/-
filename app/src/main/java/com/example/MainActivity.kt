@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Person
@@ -57,6 +59,8 @@ import com.example.data.MessagingRepository
 import com.example.data.UiState
 import com.example.ui.KothaViewModel
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.CallOverlayScreen
+import com.example.ui.screens.CallsTab
 import com.example.ui.screens.ChatDetailScreen
 import com.example.ui.screens.ChatsTab
 import com.example.ui.screens.ContactsTab
@@ -75,6 +79,7 @@ private enum class KothaTab(
     val tag: String,
 ) {
     CHATS(R.string.tab_chats, Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline, "nav_chats"),
+    CALLS(R.string.tab_calls, Icons.Rounded.Call, Icons.Outlined.Call, "nav_calls"),
     CONTACTS(R.string.tab_contacts, Icons.Rounded.People, Icons.Outlined.PeopleOutline, "nav_contacts"),
     PROFILE(R.string.tab_profile, Icons.Rounded.Person, Icons.Outlined.PersonOutline, "nav_profile"),
 }
@@ -147,6 +152,8 @@ private fun AuthenticatedApp(
     val profileState by kothaViewModel.profileState.collectAsStateWithLifecycle()
     val conversationsState by kothaViewModel.conversationsState.collectAsStateWithLifecycle()
     val contactsState by kothaViewModel.contactsState.collectAsStateWithLifecycle()
+    val callLogsState by kothaViewModel.callLogsState.collectAsStateWithLifecycle()
+    val activeCall by kothaViewModel.activeCall.collectAsStateWithLifecycle()
     val activeConversationId by kothaViewModel.activeConversationId.collectAsStateWithLifecycle()
     val activeMessagesState by kothaViewModel.activeMessagesState.collectAsStateWithLifecycle()
     val searchState by kothaViewModel.contactSearchState.collectAsStateWithLifecycle()
@@ -167,7 +174,29 @@ private fun AuthenticatedApp(
         conversations.firstOrNull { it.id == id }
     }
 
-    if (activeConversation != null) {
+    val currentCall = activeCall
+    if (currentCall != null) {
+        CallOverlayScreen(
+            session = currentCall,
+            onAnswer = { kothaViewModel.answerIncomingCall() },
+            onDecline = { kothaViewModel.declineIncomingCall() },
+            onEnd = { kothaViewModel.endActiveCall() },
+            onDialerLaunched = { phone ->
+                kothaViewModel.recordDialerCall(
+                    peerName = currentCall.peerName,
+                    phoneNumber = phone,
+                    peerUid = currentCall.peerUid,
+                    peerHandle = currentCall.peerHandle,
+                    conversationId = currentCall.conversationId,
+                )
+            },
+            onSavePeerPhone = { contactUid, phone ->
+                if (contactUid.isNotBlank()) {
+                    kothaViewModel.saveContactPhone(contactUid, phone)
+                }
+            },
+        )
+    } else if (activeConversation != null) {
         ChatDetailScreen(
             conversation = activeConversation,
             currentUserId = uid,
@@ -181,6 +210,8 @@ private fun AuthenticatedApp(
             onToggleMute = { kothaViewModel.toggleMute(activeConversation) },
             onDeleteSavedConversation = { kothaViewModel.deleteSavedConversation(activeConversation.id) },
             onMarkRead = { kothaViewModel.markActiveRead(activeConversation) },
+            onStartVoiceCall = { kothaViewModel.startVoiceCall(activeConversation) },
+            onStartVideoCall = { kothaViewModel.startVideoCall(activeConversation) },
         )
     } else {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -265,6 +296,22 @@ private fun AuthenticatedApp(
                                 },
                                 onOpenProfileTab = { selectedTab = KothaTab.PROFILE },
                             )
+                            KothaTab.CALLS -> CallsTab(
+                                callLogsState = callLogsState,
+                                conversations = conversations,
+                                onDialNumber = { name, phone, peerUid, peerHandle, convId ->
+                                    kothaViewModel.recordDialerCall(
+                                        peerName = name,
+                                        phoneNumber = phone,
+                                        peerUid = peerUid,
+                                        peerHandle = peerHandle,
+                                        conversationId = convId,
+                                    )
+                                },
+                                onInAppVoiceCall = { conv -> kothaViewModel.startVoiceCall(conv) },
+                                onInAppVideoCall = { conv -> kothaViewModel.startVideoCall(conv) },
+                                onDeleteCallLog = { logId -> kothaViewModel.deleteCallLog(logId) },
+                            )
                             KothaTab.CONTACTS -> ContactsTab(
                                 profile = profile,
                                 contactsState = contactsState,
@@ -282,12 +329,23 @@ private fun AuthenticatedApp(
                                     }
                                 },
                                 onRemoveContact = { kothaViewModel.removeContact(it) },
+                                onDialContact = { contact, phone ->
+                                    kothaViewModel.recordDialerCall(
+                                        peerName = contact.nickname.ifBlank { contact.displayName },
+                                        phoneNumber = phone,
+                                        peerUid = contact.contactUid,
+                                        peerHandle = contact.handle,
+                                    )
+                                },
+                                onSaveContactPhone = { contactUid, phone ->
+                                    kothaViewModel.saveContactPhone(contactUid, phone)
+                                },
                             )
                             KothaTab.PROFILE -> ProfileTab(
                                 profileState = profileState,
                                 isBusy = isBusy,
-                                onUpdateProfile = { name, handle, bio, onSuccess ->
-                                    kothaViewModel.updateProfile(name, handle, bio, onSuccess)
+                                onUpdateProfile = { name, handle, bio, phone, onSuccess ->
+                                    kothaViewModel.updateProfile(name, handle, bio, phone, onSuccess)
                                 },
                                 onOpenSavedNotes = { kothaViewModel.openSavedNotes() },
                                 onSignOut = {

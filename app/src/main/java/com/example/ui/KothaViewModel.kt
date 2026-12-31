@@ -3,19 +3,29 @@ package com.example.ui
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.CallDirection
+import com.example.data.CallLogStatus
+import com.example.data.CallSignal
+import com.example.data.CallSignalStatus
+import com.example.data.CallType
 import com.example.data.Contact
 import com.example.data.Conversation
+import com.example.data.ConversationKind
 import com.example.data.HandleTakenException
 import com.example.data.HandleUtils
 import com.example.data.Message
 import com.example.data.MessagingRepository
+import com.example.data.PhoneUtils
 import com.example.data.PrivateUser
 import com.example.data.PublicUser
 import com.example.data.UiState
+import com.example.data.UserCallLog
 import com.example.data.extractRootFirestoreError
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -24,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -37,6 +48,21 @@ sealed interface ContactSearchState {
     data object NotFound : ContactSearchState
     data class Error(val message: String) : ContactSearchState
 }
+
+data class CallSession(
+    val signalId: String,
+    val conversationId: String,
+    val peerUid: String,
+    val peerName: String,
+    val peerHandle: String,
+    val peerAvatar: String,
+    val peerPhoneNumber: String,
+    val callType: CallType,
+    val direction: CallDirection,
+    val status: CallSignalStatus,
+    val logId: String? = null,
+    val answeredAtMillis: Long? = null,
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class KothaViewModel(
@@ -56,6 +82,12 @@ class KothaViewModel(
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _activeCall = MutableStateFlow<CallSession?>(null)
+    val activeCall: StateFlow<CallSession?> = _activeCall.asStateFlow()
+
+    private val handledSignalIds = mutableSetOf<String>()
+    private var signalWatchJob: Job? = null
 
     val profileState: StateFlow<UiState<PrivateUser?>> = repository.observeMyProfile(currentUserId)
         .map<PrivateUser?, UiState<PrivateUser?>> { UiState.Success(it) }
@@ -96,6 +128,19 @@ class KothaViewModel(
             initialValue = UiState.Loading,
         )
 
+    val callLogsState: StateFlow<UiState<List<UserCallLog>>> = repository.observeCallLogs(currentUserId)
+        .map<List<UserCallLog>, UiState<List<UserCallLog>>> { UiState.Success(it) }
+        .catch { error ->
+            val root = extractRootFirestoreError(error) ?: throw (error as CancellationException)
+            Log.w(TAG, "Error observing call logs", root)
+            emit(UiState.Error(root.localizedMessage ?: "কল ইতিহাস লোড করা যায়নি।"))
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = UiState.Loading,
+        )
+
     val activeMessagesState: StateFlow<UiState<List<Message>>> = _activeConversationId
         .flatMapLatest { convId ->
             if (convId.isNullOrBlank()) {
@@ -118,6 +163,7 @@ class KothaViewModel(
 
     init {
         ensureProfileInitialized()
+        observeIncomingCalls()
     }
 
     private fun ensureProfileInitialized() {
@@ -130,8 +176,144 @@ class KothaViewModel(
         }
     }
 
+    private fun observeIncomingCalls() {
+        viewModelScope.launch {
+            conversationsState
+                .map { state ->
+                    (state as? UiState.Success)?.data
+                        .orEmpty()
+                        .filter { it.resolvedKind() == ConversationKind.DIRECT }
+                        .take(MAX_WATCHED_CALL_CONVERSATIONS)
+                        .map { it.id }
+                }
+                .flatMapLatest { convIds ->
+                    if (convIds.isEmpty()) {
+                        flowOf(emptyList<CallSignal>())
+                    } else {
+                        val flows = convIds.map { convId ->
+                            repository.observeConversationCalls(convId, currentUserId)
+                                .catch { error ->
+                                    val root = extractRootFirestoreError(error)
+                                        ?: throw (error as CancellationException)
+                                    Log.w(TAG, "Error observing calls in $convId", root)
+                                    emit(emptyList())
+                                }
+                        }
+                        combine(flows) { lists -> lists.flatMap { it } }
+                    }
+                }
+                .collect { signals ->
+                    val now = System.currentTimeMillis()
+                    val incoming = signals
+                        .filter { signal ->
+                            val createdMillis = signal.createdAt?.toDate()?.time ?: now
+                            signal.calleeId == currentUserId &&
+                                signal.resolvedStatus() == CallSignalStatus.RINGING &&
+                                !handledSignalIds.contains(signal.id) &&
+                                (now - createdMillis) <= INCOMING_STALE_WINDOW_MS
+                        }
+                        .maxByOrNull { it.createdAt?.toDate()?.time ?: 0L }
+
+                    if (incoming != null && _activeCall.value == null) {
+                        val conv = (conversationsState.value as? UiState.Success)?.data
+                            ?.firstOrNull { it.id == incoming.conversationId }
+                        val peerPhone = lookupContactPhone(incoming.callerId)
+                        val session = CallSession(
+                            signalId = incoming.id,
+                            conversationId = incoming.conversationId,
+                            peerUid = incoming.callerId,
+                            peerName = incoming.callerName.ifBlank {
+                                conv?.memberNames?.get(incoming.callerId).orEmpty().ifBlank { "অজানা" }
+                            },
+                            peerHandle = conv?.memberHandles?.get(incoming.callerId).orEmpty(),
+                            peerAvatar = incoming.callerAvatar.ifBlank {
+                                conv?.memberAvatars?.get(incoming.callerId).orEmpty()
+                            },
+                            peerPhoneNumber = peerPhone,
+                            callType = incoming.resolvedCallType(),
+                            direction = CallDirection.INCOMING,
+                            status = CallSignalStatus.RINGING,
+                        )
+                        _activeCall.value = session
+                        watchActiveCallSignal(session.conversationId, session.signalId)
+                    }
+                }
+        }
+    }
+
+    private fun watchActiveCallSignal(conversationId: String, signalId: String) {
+        signalWatchJob?.cancel()
+        signalWatchJob = viewModelScope.launch {
+            repository.observeCallSignal(conversationId, signalId, currentUserId)
+                .catch { error ->
+                    val root = extractRootFirestoreError(error)
+                        ?: throw (error as CancellationException)
+                    Log.w(TAG, "Error watching call signal $signalId", root)
+                }
+                .collect { remote ->
+                    val current = _activeCall.value ?: return@collect
+                    if (current.signalId != signalId) return@collect
+                    if (remote == null) {
+                        clearActiveCallWithDelay(signalId)
+                        return@collect
+                    }
+                    val remoteStatus = remote.resolvedStatus()
+                    if (remoteStatus == current.status) return@collect
+
+                    val updated = current.copy(
+                        status = remoteStatus,
+                        answeredAtMillis = if (remoteStatus == CallSignalStatus.ANSWERED && current.answeredAtMillis == null) {
+                            System.currentTimeMillis()
+                        } else {
+                            current.answeredAtMillis
+                        },
+                    )
+                    _activeCall.value = updated
+
+                    if (remoteStatus in setOf(
+                            CallSignalStatus.DECLINED,
+                            CallSignalStatus.ENDED,
+                            CallSignalStatus.MISSED,
+                        )
+                    ) {
+                        val duration = updated.answeredAtMillis?.let {
+                            ((System.currentTimeMillis() - it) / 1000L).toInt().coerceAtLeast(0)
+                        } ?: 0
+                        val finalLogStatus = when (remoteStatus) {
+                            CallSignalStatus.DECLINED -> CallLogStatus.DECLINED
+                            CallSignalStatus.MISSED -> CallLogStatus.MISSED
+                            else -> if (duration > 0 || updated.answeredAtMillis != null) {
+                                CallLogStatus.COMPLETED
+                            } else {
+                                CallLogStatus.MISSED
+                            }
+                        }
+                        current.logId?.let { logId ->
+                            repository.updateCallLog(logId, finalLogStatus, duration)
+                        }
+                        handledSignalIds.add(signalId)
+                        clearActiveCallWithDelay(signalId)
+                    }
+                }
+        }
+    }
+
+    private fun clearActiveCallWithDelay(signalId: String) {
+        viewModelScope.launch {
+            delay(900L)
+            if (_activeCall.value?.signalId == signalId) {
+                _activeCall.value = null
+            }
+        }
+    }
+
     private fun currentProfileOrNull(): PrivateUser? =
         (profileState.value as? UiState.Success)?.data
+
+    private fun lookupContactPhone(peerUid: String): String =
+        (contactsState.value as? UiState.Success)?.data
+            ?.firstOrNull { it.contactUid == peerUid }
+            ?.phoneNumber.orEmpty()
 
     fun openConversation(conversationId: String) {
         _activeConversationId.value = conversationId
@@ -201,6 +383,205 @@ class KothaViewModel(
         startChatWithPublicUser(target, onOpened)
     }
 
+    fun startVoiceCall(conversation: Conversation) {
+        startCall(conversation, CallType.AUDIO)
+    }
+
+    fun startVideoCall(conversation: Conversation) {
+        startCall(conversation, CallType.VIDEO)
+    }
+
+    private fun startCall(conversation: Conversation, callType: CallType) {
+        if (conversation.resolvedKind() == ConversationKind.SAVED) {
+            _events.tryEmit("নিজের সংরক্ষিত নোটে কল করা যাবে না।")
+            return
+        }
+        val profile = currentProfileOrNull()
+        if (profile == null) {
+            _events.tryEmit("প্রোফাইল লোড হচ্ছে, একটু অপেক্ষা করুন…")
+            return
+        }
+        val peerUid = conversation.otherMemberUid(currentUserId)
+        val peerName = conversation.displayTitle(currentUserId, "")
+        val peerHandle = conversation.displayHandle(currentUserId)
+        val peerAvatar = conversation.displayAvatar(currentUserId)
+        val peerPhone = lookupContactPhone(peerUid)
+
+        viewModelScope.launch {
+            repository.startCallSignal(conversation, profile, callType, peerPhone)
+                .onSuccess { (signal, logId) ->
+                    val session = CallSession(
+                        signalId = signal.id,
+                        conversationId = conversation.id,
+                        peerUid = peerUid,
+                        peerName = peerName,
+                        peerHandle = peerHandle,
+                        peerAvatar = peerAvatar,
+                        peerPhoneNumber = peerPhone,
+                        callType = callType,
+                        direction = CallDirection.OUTGOING,
+                        status = CallSignalStatus.RINGING,
+                        logId = logId,
+                    )
+                    _activeCall.value = session
+                    watchActiveCallSignal(conversation.id, signal.id)
+                }
+                .onFailure {
+                    _events.tryEmit("কল শুরু করা যায়নি।")
+                }
+        }
+    }
+
+    fun answerIncomingCall() {
+        val current = _activeCall.value ?: return
+        val now = System.currentTimeMillis()
+        viewModelScope.launch {
+            repository.updateCallSignalStatus(
+                current.conversationId,
+                current.signalId,
+                CallSignalStatus.ANSWERED,
+            ).onSuccess {
+                val logId = repository.recordCallLog(
+                    peerUid = current.peerUid,
+                    peerName = current.peerName,
+                    peerHandle = current.peerHandle,
+                    phoneNumber = current.peerPhoneNumber,
+                    conversationId = current.conversationId,
+                    callType = current.callType,
+                    direction = CallDirection.INCOMING,
+                    status = CallLogStatus.COMPLETED,
+                    durationSeconds = 0,
+                ).getOrNull()
+                _activeCall.value = current.copy(
+                    status = CallSignalStatus.ANSWERED,
+                    logId = logId,
+                    answeredAtMillis = now,
+                )
+            }.onFailure {
+                _events.tryEmit("কল গ্রহণ করা যায়নি।")
+            }
+        }
+    }
+
+    fun declineIncomingCall() {
+        val current = _activeCall.value ?: return
+        handledSignalIds.add(current.signalId)
+        signalWatchJob?.cancel()
+        _activeCall.value = null
+        viewModelScope.launch {
+            repository.updateCallSignalStatus(
+                current.conversationId,
+                current.signalId,
+                CallSignalStatus.DECLINED,
+            )
+            repository.recordCallLog(
+                peerUid = current.peerUid,
+                peerName = current.peerName,
+                peerHandle = current.peerHandle,
+                phoneNumber = current.peerPhoneNumber,
+                conversationId = current.conversationId,
+                callType = current.callType,
+                direction = CallDirection.MISSED,
+                status = CallLogStatus.DECLINED,
+                durationSeconds = 0,
+            )
+        }
+    }
+
+    fun endActiveCall() {
+        val current = _activeCall.value ?: return
+        handledSignalIds.add(current.signalId)
+        signalWatchJob?.cancel()
+        _activeCall.value = null
+
+        val duration = current.answeredAtMillis?.let {
+            ((System.currentTimeMillis() - it) / 1000L).toInt().coerceAtLeast(0)
+        } ?: 0
+        val nextSignalStatus = if (current.answeredAtMillis != null) {
+            CallSignalStatus.ENDED
+        } else {
+            CallSignalStatus.MISSED
+        }
+        val nextLogStatus = if (current.answeredAtMillis != null) {
+            CallLogStatus.COMPLETED
+        } else {
+            CallLogStatus.MISSED
+        }
+        viewModelScope.launch {
+            repository.updateCallSignalStatus(
+                current.conversationId,
+                current.signalId,
+                nextSignalStatus,
+            )
+            val logId = current.logId
+            if (logId != null) {
+                repository.updateCallLog(logId, nextLogStatus, duration)
+            } else {
+                repository.recordCallLog(
+                    peerUid = current.peerUid,
+                    peerName = current.peerName,
+                    peerHandle = current.peerHandle,
+                    phoneNumber = current.peerPhoneNumber,
+                    conversationId = current.conversationId,
+                    callType = current.callType,
+                    direction = current.direction,
+                    status = nextLogStatus,
+                    durationSeconds = duration,
+                )
+            }
+        }
+    }
+
+    fun recordDialerCall(
+        peerName: String,
+        phoneNumber: String,
+        peerUid: String = "",
+        peerHandle: String = "",
+        conversationId: String = "",
+    ) {
+        val normalized = PhoneUtils.normalize(phoneNumber)
+        if (!PhoneUtils.isValid(normalized)) return
+        viewModelScope.launch {
+            repository.recordCallLog(
+                peerUid = peerUid,
+                peerName = peerName.ifBlank { normalized },
+                peerHandle = peerHandle,
+                phoneNumber = normalized,
+                conversationId = conversationId,
+                callType = CallType.DIALER,
+                direction = CallDirection.OUTGOING,
+                status = CallLogStatus.DIALED,
+                durationSeconds = 0,
+            )
+        }
+    }
+
+    fun saveContactPhone(contactUid: String, phoneRaw: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updateContactPhone(contactUid, phoneRaw)
+                .onSuccess {
+                    _events.tryEmit("মোবাইল নম্বর সংরক্ষিত হয়েছে।")
+                    onSuccess()
+                }
+                .onFailure { error ->
+                    val msg = if (error is IllegalArgumentException) {
+                        error.message ?: "সঠিক মোবাইল নম্বর লিখুন।"
+                    } else {
+                        "নম্বর সংরক্ষণ করা যায়নি।"
+                    }
+                    _events.tryEmit(msg)
+                }
+        }
+    }
+
+    fun deleteCallLog(logId: String) {
+        viewModelScope.launch {
+            repository.deleteCallLog(logId)
+                .onSuccess { _events.tryEmit("কল লগ মুছে ফেলা হয়েছে।") }
+                .onFailure { _events.tryEmit("কল লগ মুছে ফেলা যায়নি।") }
+        }
+    }
+
     fun searchUserByHandle(rawHandle: String) {
         val normalized = HandleUtils.normalize(rawHandle)
         if (!HandleUtils.isValid(normalized)) {
@@ -253,12 +634,13 @@ class KothaViewModel(
         newName: String,
         newHandle: String,
         newBio: String,
+        newPhoneNumber: String = "",
         onSuccess: () -> Unit,
     ) {
         val current = currentProfileOrNull() ?: return
         viewModelScope.launch {
             _isBusy.value = true
-            repository.updateProfile(current, newName, newHandle, newBio)
+            repository.updateProfile(current, newName, newHandle, newBio, newPhoneNumber)
                 .onSuccess {
                     _events.tryEmit("প্রোফাইল হালনাগাদ হয়েছে।")
                     onSuccess()
@@ -335,8 +717,15 @@ class KothaViewModel(
         }
     }
 
+    override fun onCleared() {
+        signalWatchJob?.cancel()
+        super.onCleared()
+    }
+
     private companion object {
         const val TAG = "KothaVM"
         const val STOP_TIMEOUT_MS = 5000L
+        const val MAX_WATCHED_CALL_CONVERSATIONS = 10
+        const val INCOMING_STALE_WINDOW_MS = 120_000L
     }
 }
