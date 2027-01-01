@@ -61,7 +61,7 @@
     <string name="cancel">বাতিল</string>
     <string name="sign_out">সাইন আউট</string>
     <string name="sign_out_confirm_title">সাইন আউট করতে চান?</string>
-    <string name="sign_out_confirm_body">আবার ঢুকতে Google অ্যাকাউন্ট দিয়ে সাইন ইন করতে হবে।</string>
+    <string name="sign_out_confirm_body">আবার ঢুকতে মোবাইল OTP বা Google অ্যাকাউন্ট দিয়ে সাইন ইন করতে হবে।</string>
     <string name="profile_updated">প্রোফাইল হালনাগাদ হয়েছে</string>
     <string name="handle_taken">এই হ্যান্ডেলটি অন্য কেউ ব্যবহার করছেন।</string>
     <string name="privacy_card_title">গোপনীয়তা ও নিরাপত্তা</string>
@@ -112,7 +112,7 @@
     <string name="dialer_not_available">এই ডিভাইসে ফোন ডায়ালার পাওয়া যায়নি।</string>
     <string name="phone_saved_toast">মোবাইল নম্বর সংরক্ষিত হয়েছে।</string>
     <string name="call_log_deleted">কল লগ মুছে ফেলা হয়েছে।</string>
-    <string name="phone_login_info_note">সাইন-ইনের জন্য Google অ্যাকাউন্ট ব্যবহার করুন; মোবাইল নম্বর প্রোফাইল ও পরিচিতজনে সংরক্ষণ করে কল করতে পারবেন।</string>
+    <string name="phone_login_info_note">সাইন-ইনের জন্য মোবাইল OTP অথবা Google অ্যাকাউন্ট ব্যবহার করুন; আপনার মোবাইল নম্বর সবসময় ব্যক্তিগত থাকে।</string>
     <string name="rtc_connecting">অডিও/ভিডিও সংযোগ হচ্ছে…</string>
     <string name="rtc_waiting_peer">অপর প্রান্তের সংযোগের অপেক্ষায়…</string>
     <string name="rtc_connected">সরাসরি যুক্ত</string>
@@ -141,4 +141,19 @@
     <string name="notif_new_message_title">নতুন বার্তা</string>
     <string name="notif_incoming_call_audio">ইনকামিং ভয়েস কল</string>
     <string name="notif_incoming_call_video">ইনকামিং ভিডিও কল</string>
+
+    <string name="login_tab_phone">মোবাইল OTP</string>
+    <string name="login_tab_google">Google</string>
+    <string name="otp_phone_label">মোবাইল নাম্বার</string>
+    <string name="otp_phone_hint">017XXXXXXXX</string>
+    <string name="otp_send_button">OTP পাঠান</string>
+    <string name="otp_code_label">৬ সংখ্যার OTP কোড</string>
+    <string name="otp_code_hint">123456</string>
+    <string name="otp_verify_button">যাচাই ও লগইন করুন</string>
+    <string name="otp_resend_button">আবার OTP পাঠান</string>
+    <string name="otp_resend_wait">আবার পাঠাতে %1$d সেকেন্ড অপেক্ষা করুন</string>
+    <string name="otp_change_number">নাম্বার পরিবর্তন</string>
+    <string name="otp_sent_notice">%1$s নাম্বারে ৬ সংখ্যার OTP পাঠানো হয়েছে।</string>
+    <string name="otp_helper_note">SMS-এ আসা ৬ সংখ্যার কোড দিয়ে নিরাপদে লগইন করুন।</string>
+    <string name="otp_signin_failed">OTP যাচাই হয়েছে, কিন্তু Firebase লগইন সম্পন্ন হয়নি। Render-এ Firebase Service Account যাচাই করুন।</string>
 </resources>

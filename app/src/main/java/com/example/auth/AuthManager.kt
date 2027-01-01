@@ -142,6 +142,16 @@ fun getAppSigningSha1(context: Context): String? = try {
     null
 }
 
+suspend fun signInWithOtpCustomToken(customToken: String): Result<Unit> = try {
+    Firebase.auth.signInWithCustomToken(customToken).await()
+    Result.success(Unit)
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Log.e(AUTH_TAG, "Custom token sign-in failed", e)
+    Result.failure(e)
+}
+
 fun signOutUser(
     credentialManager: CredentialManager,
     scope: CoroutineScope,

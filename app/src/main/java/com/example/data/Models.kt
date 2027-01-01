@@ -241,12 +241,20 @@ object HandleUtils {
     fun isValid(raw: String): Boolean = handleRegex.matches(raw)
 
     fun generateDefaultHandle(email: String?, displayName: String?, uid: String): String {
-        val suffix = uid.lowercase().replace(Regex("[^a-z0-9]"), "").take(4).padEnd(4, 'x')
-        val baseCandidate = (email?.substringBefore('@') ?: displayName ?: "user")
+        val suffix = if (uid.startsWith("phone_")) {
+            val hash = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(uid.toByteArray(Charsets.UTF_8))
+                .take(3)
+                .joinToString("") { "%02x".format(it) }
+            hash
+        } else {
+            uid.lowercase().replace(Regex("[^a-z0-9]"), "").take(4).padEnd(4, 'x')
+        }
+        val baseCandidate = (email?.substringBefore('@') ?: displayName ?: "mamun")
             .lowercase()
             .replace(stripRegex, "")
             .take(18)
-        val prefix = if (baseCandidate.length >= 2) baseCandidate else "kotha"
+        val prefix = if (baseCandidate.length >= 2) baseCandidate else "mamun"
         return "$prefix.$suffix".take(32)
     }
 

@@ -95,11 +95,22 @@ class MessagingRepository(
             val cleanAvatar = user.photoUrl?.toString()?.take(500).orEmpty()
             val cleanEmail = user.email?.take(120).orEmpty()
 
+            val derivedPrivatePhone = if (uid.startsWith("phone_")) {
+                val candidate = "+${uid.removePrefix("phone_")}"
+                if (PhoneUtils.isValid(candidate)) candidate else ""
+            } else {
+                ""
+            }
+
             var chosenHandle = HandleUtils.generateDefaultHandle(user.email, user.displayName, uid)
             val handleRef = db.collection("handles").document(chosenHandle)
             val handleSnap = handleRef.get().await()
             if (handleSnap.exists() && handleSnap.getString("uid") != uid) {
-                chosenHandle = ("k" + uid.lowercase().replace(Regex("[^a-z0-9]"), "")).take(24)
+                val shortHash = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest("$uid:${System.currentTimeMillis()}".toByteArray(Charsets.UTF_8))
+                    .take(5)
+                    .joinToString("") { "%02x".format(it) }
+                chosenHandle = "m.$shortHash"
             }
 
             val batch = db.batch()
@@ -107,6 +118,7 @@ class MessagingRepository(
                 "uid" to uid,
                 "displayName" to cleanName,
                 "email" to cleanEmail.ifBlank { null },
+                "phoneNumber" to derivedPrivatePhone.ifBlank { null },
                 "handle" to chosenHandle,
                 "avatarUrl" to cleanAvatar.ifBlank { null },
                 "bio" to "",
