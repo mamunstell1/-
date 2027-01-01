@@ -864,3 +864,47 @@ test("FCM device tokens are strictly owner-only and validate schema", async () =
   );
 });
 
+test("App update config /appConfig/latest is read-only for signed-in users and blocks list/writes", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+
+  // Unauthenticated cannot read
+  await assertFails(unauthDb.collection("appConfig").doc("latest").get());
+
+  // Signed-in can get /appConfig/latest even when doc does not exist yet
+  await assertSucceeds(aliceDb.collection("appConfig").doc("latest").get());
+
+  // Other config IDs, list queries, and all client writes are denied
+  await assertFails(aliceDb.collection("appConfig").doc("other").get());
+  await assertFails(aliceDb.collection("appConfig").get());
+  await assertFails(
+    aliceDb.collection("appConfig").doc("latest").set({
+      latestVersionCode: 2,
+      latestVersionName: "1.1",
+      minSupportedVersionCode: 1,
+      downloadUrl: "https://example.com/app",
+      releaseNotes: "Test",
+    })
+  );
+
+  // Seed via admin context and verify signed-in read works while update/delete fail
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("appConfig").doc("latest").set({
+      latestVersionCode: 2,
+      latestVersionName: "1.1",
+      minSupportedVersionCode: 1,
+      downloadUrl: "https://example.com/app",
+      releaseNotes: "Bug fixes",
+    });
+  });
+
+  await assertSucceeds(aliceDb.collection("appConfig").doc("latest").get());
+  await assertFails(
+    aliceDb.collection("appConfig").doc("latest").update({
+      latestVersionCode: 99,
+    })
+  );
+  await assertFails(aliceDb.collection("appConfig").doc("latest").delete());
+});
+
+

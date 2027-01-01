@@ -1,1 +1,15 @@
-B5:2E:73:43:25:9C:2F:87:2B:E7:2F:6C:C9:BB:E1:8A:00:71:00:FF
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.aistudio.kothachat.qrvtkz",
+      "sha256_cert_fingerprints": [
+        "DA:FA:A4:9C:85:2F:24:55:5E:BF:5A:DE:AB:6F:2D:C5:F0:A3:13:46:4A:0B:DE:5C:3B:8D:18:17:E6:21:73:94"
+      ]
+    }
+  }
+]

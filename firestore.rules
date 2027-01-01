@@ -425,5 +425,12 @@ service cloud.firestore {
                          existing().callerId == request.auth.uid;
       }
     }
+
+    // 5. Read-only remote app update configuration (admin/backend writes only)
+    match /appConfig/{configId} {
+      allow get: if isSignedIn() && configId == 'latest';
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
   }
 }

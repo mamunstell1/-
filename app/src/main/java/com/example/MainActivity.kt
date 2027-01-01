@@ -63,11 +63,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.signOutUser
+import com.example.data.AppUpdateCheckState
 import com.example.data.MessagingRepository
 import com.example.data.UiState
+import com.example.data.openSafeUpdateUrl
 import com.example.notifications.NotificationHelper
 import com.example.ui.AppNotificationEvent
 import com.example.ui.KothaViewModel
+import com.example.ui.components.AppUpdateDialog
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CallOverlayScreen
 import com.example.ui.screens.CallsTab
@@ -194,6 +197,7 @@ private fun AuthenticatedApp(
     val searchState by kothaViewModel.contactSearchState.collectAsStateWithLifecycle()
     val isBusy by kothaViewModel.isBusy.collectAsStateWithLifecycle()
     val fcmTokenSaved by kothaViewModel.fcmTokenSaved.collectAsStateWithLifecycle()
+    val updateState by kothaViewModel.updateState.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var notificationsEnabled by remember {
@@ -205,6 +209,7 @@ private fun AuthenticatedApp(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 notificationsEnabled = NotificationHelper.hasNotificationPermission(context)
+                kothaViewModel.checkForAppUpdate(manual = false)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -455,6 +460,9 @@ private fun AuthenticatedApp(
                                 isBusy = isBusy,
                                 notificationsEnabled = notificationsEnabled,
                                 fcmTokenSaved = fcmTokenSaved,
+                                updateState = updateState,
+                                onCheckForUpdate = { kothaViewModel.checkForAppUpdate(manual = true) },
+                                onOpenUpdate = { info -> openSafeUpdateUrl(context, info.downloadUrl) },
                                 onEnableNotifications = {
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                         !NotificationHelper.hasNotificationPermission(context) &&
@@ -483,6 +491,15 @@ private fun AuthenticatedApp(
                 }
             }
         }
+    }
+
+    val availableUpdate = updateState as? AppUpdateCheckState.UpdateAvailable
+    if (availableUpdate != null && (!availableUpdate.dismissed || availableUpdate.info.isForceUpdate)) {
+        AppUpdateDialog(
+            updateInfo = availableUpdate.info,
+            onUpdateNow = { openSafeUpdateUrl(context, availableUpdate.info.downloadUrl) },
+            onDismiss = { kothaViewModel.dismissUpdateDialog() },
+        )
     }
 }
 

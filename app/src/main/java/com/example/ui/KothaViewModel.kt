@@ -3,6 +3,7 @@ package com.example.ui
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AppUpdateCheckState
 import com.example.data.CallDirection
 import com.example.data.CallLogStatus
 import com.example.data.CallSignal
@@ -96,6 +97,11 @@ class KothaViewModel(
 
     private val _fcmTokenSaved = MutableStateFlow(false)
     val fcmTokenSaved: StateFlow<Boolean> = _fcmTokenSaved.asStateFlow()
+
+    private val _updateState = MutableStateFlow<AppUpdateCheckState>(AppUpdateCheckState.Idle)
+    val updateState: StateFlow<AppUpdateCheckState> = _updateState.asStateFlow()
+
+    private var lastUpdateCheckMillis: Long = 0L
 
     private val _activeConversationId = MutableStateFlow<String?>(null)
     val activeConversationId: StateFlow<String?> = _activeConversationId.asStateFlow()
@@ -191,6 +197,52 @@ class KothaViewModel(
         ensureProfileInitialized()
         observeIncomingCalls()
         observeIncomingMessageNotifications()
+        checkForAppUpdate(manual = false)
+    }
+
+    fun checkForAppUpdate(manual: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!manual && lastUpdateCheckMillis > 0L && (now - lastUpdateCheckMillis) < UPDATE_CHECK_THROTTLE_MS) {
+            return
+        }
+        if (_updateState.value is AppUpdateCheckState.Checking) return
+        lastUpdateCheckMillis = now
+        if (manual) {
+            _updateState.value = AppUpdateCheckState.Checking
+        }
+        viewModelScope.launch {
+            repository.fetchAppUpdateConfig()
+                .onSuccess { info ->
+                    if (info != null && info.isUpdateAvailable) {
+                        _updateState.value = AppUpdateCheckState.UpdateAvailable(
+                            info = info,
+                            dismissed = false,
+                        )
+                    } else {
+                        _updateState.value = AppUpdateCheckState.UpToDate
+                        if (manual) {
+                            _events.tryEmit("আপনি সর্বশেষ ভার্সন ব্যবহার করছেন।")
+                        }
+                    }
+                }
+                .onFailure { err ->
+                    Log.w(TAG, "App update check failed", err)
+                    if (manual) {
+                        _updateState.value = AppUpdateCheckState.Error(
+                            err.localizedMessage ?: "আপডেট যাচাই করা যায়নি।"
+                        )
+                    } else if (_updateState.value is AppUpdateCheckState.Checking) {
+                        _updateState.value = AppUpdateCheckState.Idle
+                    }
+                }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        val current = _updateState.value
+        if (current is AppUpdateCheckState.UpdateAvailable && !current.info.isForceUpdate) {
+            _updateState.value = current.copy(dismissed = true)
+        }
     }
 
     fun registerFcmToken(token: String) {
@@ -833,5 +885,6 @@ class KothaViewModel(
         const val MAX_WATCHED_CALL_CONVERSATIONS = 10
         const val INCOMING_STALE_WINDOW_MS = 120_000L
         const val RING_TIMEOUT_MS = 35_000L
+        const val UPDATE_CHECK_THROTTLE_MS = 10 * 60 * 1000L
     }
 }

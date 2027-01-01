@@ -150,6 +150,20 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
       },
       "required": ["fcmToken", "platform", "createdAt", "updatedAt"]
+    },
+    "AppUpdateConfig": {
+      "title": "AppUpdateConfig",
+      "description": "Read-only app version config document at /appConfig/latest published by an admin/backend for automatic update checks.",
+      "type": "object",
+      "properties": {
+        "latestVersionCode": { "type": "integer", "description": "Latest Android versionCode available." },
+        "latestVersionName": { "type": "string", "description": "Display version name such as 1.1." },
+        "minSupportedVersionCode": { "type": "integer", "description": "Minimum versionCode allowed before requiring update." },
+        "downloadUrl": { "type": "string", "description": "HTTPS link to Play Store or GitHub Releases APK page." },
+        "releaseNotes": { "type": "string", "description": "Short changelog text shown in update dialog." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Optional server timestamp when published." }
+      },
+      "required": ["latestVersionCode", "latestVersionName"]
     }
   },
   "firestore": {
@@ -188,6 +202,10 @@
     "/conversations/{conversationId}/calls/{callId}": {
       "schema": { "$ref": "#/entities/CallSignal" },
       "description": "Real-time call signaling events for a conversation, with denormalized memberUids."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppUpdateConfig" },
+      "description": "Read-only remote app configuration (latest update metadata) written only by admin/backend."
     }
   }
 }

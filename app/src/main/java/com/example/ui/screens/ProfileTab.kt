@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,7 +59,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
+import com.example.data.AppUpdateCheckState
+import com.example.data.AppUpdateInfo
 import com.example.data.PrivateUser
 import com.example.data.UiState
 import com.example.ui.components.UserAvatar
@@ -74,6 +78,9 @@ fun ProfileTab(
     notificationsEnabled: Boolean = true,
     fcmTokenSaved: Boolean = false,
     onEnableNotifications: () -> Unit = {},
+    updateState: AppUpdateCheckState = AppUpdateCheckState.Idle,
+    onCheckForUpdate: () -> Unit = {},
+    onOpenUpdate: (AppUpdateInfo) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -358,6 +365,108 @@ fun ProfileTab(
                                         .testTag("enable_notifications_button"),
                                 ) {
                                     Text(stringResource(R.string.notif_enable_button))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "app_update_card") {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Surface(
+                                    color = if (updateState is AppUpdateCheckState.UpdateAvailable) {
+                                        MaterialTheme.colorScheme.tertiaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.size(44.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SystemUpdate,
+                                            contentDescription = null,
+                                            tint = if (updateState is AppUpdateCheckState.UpdateAvailable) {
+                                                MaterialTheme.colorScheme.onTertiaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            },
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.update_card_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.update_current_version,
+                                            BuildConfig.VERSION_NAME,
+                                            BuildConfig.VERSION_CODE,
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            val statusText = when (updateState) {
+                                is AppUpdateCheckState.Idle -> stringResource(R.string.update_status_idle)
+                                is AppUpdateCheckState.Checking -> stringResource(R.string.update_status_checking)
+                                is AppUpdateCheckState.UpToDate -> stringResource(R.string.update_status_up_to_date)
+                                is AppUpdateCheckState.UpdateAvailable -> stringResource(
+                                    R.string.update_status_available,
+                                    updateState.info.latestVersionName,
+                                )
+                                is AppUpdateCheckState.Error -> stringResource(R.string.update_status_error)
+                            }
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (updateState is AppUpdateCheckState.UpdateAvailable) {
+                                Button(
+                                    onClick = { onOpenUpdate(updateState.info) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("profile_update_now_button"),
+                                ) {
+                                    Text(stringResource(R.string.update_now_button))
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onCheckForUpdate,
+                                enabled = updateState !is AppUpdateCheckState.Checking,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("check_update_button"),
+                            ) {
+                                if (updateState is AppUpdateCheckState.Checking) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    Text(stringResource(R.string.update_check_button))
                                 }
                             }
                         }

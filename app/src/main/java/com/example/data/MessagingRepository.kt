@@ -1032,7 +1032,47 @@ class MessagingRepository(
         }
     }
 
+    // --- App Update Config (Read-only from /appConfig/latest) ---
+
+    suspend fun fetchAppUpdateConfig(): Result<AppUpdateInfo?> {
+        val path = "$COLLECTION_APP_CONFIG/$DOC_APP_CONFIG_LATEST"
+        return try {
+            requireUserId()
+            val snap = db.collection(COLLECTION_APP_CONFIG)
+                .document(DOC_APP_CONFIG_LATEST)
+                .get()
+                .await()
+            if (!snap.exists()) {
+                return Result.success(null)
+            }
+            val latestCode = (snap.getLong("latestVersionCode") ?: 0L).toInt()
+            val latestName = snap.getString("latestVersionName")?.trim().orEmpty()
+            if (latestCode <= 0 || latestName.isBlank()) {
+                return Result.success(null)
+            }
+            val minCode = (snap.getLong("minSupportedVersionCode") ?: 0L).toInt().coerceAtLeast(0)
+            val downloadUrl = snap.getString("downloadUrl")?.trim().orEmpty()
+            val releaseNotes = snap.getString("releaseNotes")?.trim().orEmpty()
+            Result.success(
+                AppUpdateInfo(
+                    latestVersionCode = latestCode,
+                    latestVersionName = latestName,
+                    minSupportedVersionCode = minCode,
+                    downloadUrl = downloadUrl,
+                    releaseNotes = releaseNotes,
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
     private companion object {
         const val DEFAULT_DEVICE_ID = "android_primary"
+        const val COLLECTION_APP_CONFIG = "appConfig"
+        const val DOC_APP_CONFIG_LATEST = "latest"
     }
 }

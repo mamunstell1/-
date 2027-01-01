@@ -156,4 +156,20 @@
     <string name="otp_sent_notice">%1$s নাম্বারে ৬ সংখ্যার OTP পাঠানো হয়েছে।</string>
     <string name="otp_helper_note">SMS-এ আসা ৬ সংখ্যার কোড দিয়ে নিরাপদে লগইন করুন।</string>
     <string name="otp_signin_failed">OTP যাচাই হয়েছে, কিন্তু Firebase লগইন সম্পন্ন হয়নি। Render-এ Firebase Service Account যাচাই করুন।</string>
+
+    <string name="update_card_title">অ্যাপ আপডেট (Firebase)</string>
+    <string name="update_current_version">বর্তমান ভার্সন: v%1$s (Build %2$d)</string>
+    <string name="update_status_idle">নতুন ভার্সন এলে স্বয়ংক্রিয়ভাবে জানানো হবে।</string>
+    <string name="update_status_checking">আপডেট যাচাই করা হচ্ছে…</string>
+    <string name="update_status_up_to_date">আপনি সর্বশেষ ভার্সন ব্যবহার করছেন।</string>
+    <string name="update_status_available">নতুন আপডেট পাওয়া গেছে: v%1$s</string>
+    <string name="update_status_error">আপডেট যাচাই করা যায়নি। ইন্টারনেট সংযোগ দেখুন।</string>
+    <string name="update_check_button">আপডেট যাচাই করুন</string>
+    <string name="update_dialog_title">নতুন আপডেট পাওয়া গেছে</string>
+    <string name="update_dialog_title_forced">জরুরি আপডেট প্রয়োজন</string>
+    <string name="update_dialog_subtitle">নতুন ভার্সন v%1$s প্রস্তুত (আপনার ভার্সন v%2$s)</string>
+    <string name="update_dialog_default_notes">নতুন সুবিধা, দ্রুতগতি ও নিরাপত্তা উন্নতি পেতে আপডেট করুন।</string>
+    <string name="update_now_button">আপডেট করুন</string>
+    <string name="update_later_button">পরে</string>
+    <string name="update_no_link_notice">আপডেট লিংক এখনো কনফিগার করা হয়নি। GitHub Releases থেকে নতুন APK ডাউনলোড করুন।</string>
 </resources>
