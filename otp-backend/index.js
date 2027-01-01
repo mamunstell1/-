@@ -68,7 +68,7 @@ app.post("/send-otp", async (req, res) => {
   }
 
   const otpCode = String(crypto.randomInt(100000, 1000000));
-  const message = `মামুন অ্যাপে আপনার লগইন OTP কোড: ${otpCode} (৫ মিনিটের জন্য বৈধ)। কাউকে শেয়ার করবেন না।`;
+  const message = `Your Mamun login OTP code is ${otpCode}. Valid for 5 minutes. Do not share.`;
 
   const params = new URLSearchParams({
     api_key: BULKSMSBD_API_KEY,
@@ -78,6 +78,19 @@ app.post("/send-otp", async (req, res) => {
     message,
   });
 
+  const bulkSmsErrorMap = {
+    1001: "ভুল মোবাইল নাম্বার দেওয়া হয়েছে।",
+    1002: "BulkSMSBD Sender ID ভুল বা নিষ্ক্রিয় আছে।",
+    1003: "প্রয়োজনীয় তথ্য (API key/Sender ID) সঠিক নয়।",
+    1006: "BulkSMSBD অ্যাকাউন্টের মেয়াদ শেষ হয়েছে।",
+    1007: "BulkSMSBD ব্যালেন্স শেষ হয়ে গেছে।",
+    1011: "BulkSMSBD API কী সঠিক নয় (নতুন কী সেট করুন)।",
+    1014: "BulkSMSBD Sender Type পাওয়া যায়নি।",
+    1015: "BulkSMSBD Sender ID ভ্যালিড নয়।",
+    1031: "BulkSMSBD অ্যাকাউন্ট এখনো ভেরিফাই করা হয়নি।",
+    1032: "BulkSMSBD প্যানেলে IP Whitelist চালু আছে — Render থেকে পাঠাতে IP restriction বন্ধ করুন।",
+  };
+
   try {
     const response = await fetch(`https://bulksmsbd.net/api/smsapi?${params.toString()}`, {
       method: "GET",
@@ -86,18 +99,34 @@ app.post("/send-otp", async (req, res) => {
 
     const bodyText = await response.text();
     let ok = response.ok;
+    let responseCode = null;
+    let gatewayMsg = "";
     try {
       const parsed = JSON.parse(bodyText);
       if (parsed.response_code !== undefined) {
-        ok = Number(parsed.response_code) === 202;
+        responseCode = Number(parsed.response_code);
+        ok = responseCode === 202;
+      }
+      if (typeof parsed.error_message === "string") {
+        gatewayMsg = parsed.error_message.slice(0, 120);
       }
     } catch {
       // Fall back to HTTP status if gateway returns plain text
     }
 
     if (!ok) {
-      console.error("BulkSMSBD send failed", response.status);
-      return res.status(502).json({ error: "SMS পাঠানো যায়নি। আবার চেষ্টা করুন" });
+      console.error("BulkSMSBD send failed", {
+        httpStatus: response.status,
+        responseCode,
+        gatewayMsg,
+      });
+      const mapped = responseCode !== null ? bulkSmsErrorMap[responseCode] : null;
+      const clientError = mapped
+        ? `${mapped} (Code: ${responseCode})`
+        : responseCode !== null
+          ? `SMS পাঠানো যায়নি (BulkSMSBD Code: ${responseCode})।`
+          : "SMS পাঠানো যায়নি। আবার চেষ্টা করুন।";
+      return res.status(502).json({ error: clientError });
     }
 
     otpStore.set(phone, {

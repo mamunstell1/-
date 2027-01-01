@@ -78,6 +78,20 @@ jobs:
             echo "::error::app/google-services.json is missing! Add it as GitHub Secret GOOGLE_SERVICES_JSON (Settings -> Secrets and variables -> Actions) so R.string.default_web_client_id can be generated."
             exit 1
           fi
+          python3 - <<'PY'
+          import json, sys
+          try:
+              with open("app/google-services.json", "r", encoding="utf-8") as f:
+                  data = json.load(f)
+          except Exception as e:
+              print(f"::error::app/google-services.json is not valid JSON: {e}. Check GOOGLE_SERVICES_JSON secret (paste full app/google-services.json, not truncated or escaped text).")
+              sys.exit(1)
+          if not isinstance(data, dict) or "project_info" not in data or "client" not in data:
+              keys = sorted(data.keys()) if isinstance(data, dict) else [type(data).__name__]
+              print(f"::error::GOOGLE_SERVICES_JSON does not look like an Android google-services.json file (found top-level keys: {keys}). Do NOT paste a Firebase Service Account JSON (private_key) here — paste app/google-services.json instead.")
+              sys.exit(1)
+          print("Validated app/google-services.json structure OK.")
+          PY
 
       - name: Configure .env for Agora RTC
         env:
