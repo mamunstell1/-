@@ -978,4 +978,49 @@ class MessagingRepository(
             Result.failure(e)
         }
     }
+
+    // --- FCM Device Tokens ---
+
+    suspend fun saveDeviceToken(fcmToken: String, deviceId: String = DEFAULT_DEVICE_ID): Result<Unit> {
+        val cleanToken = fcmToken.trim()
+        if (cleanToken.length !in 10..512) {
+            return Result.failure(IllegalArgumentException("Invalid FCM token length"))
+        }
+        val uid = auth.currentUser?.uid ?: "unauthenticated"
+        val path = "users/$uid/devices/$deviceId"
+        return try {
+            val activeUid = requireUserId()
+            val ref = db.collection("users").document(activeUid)
+                .collection("devices").document(deviceId)
+            val snap = ref.get().await()
+            if (snap.exists()) {
+                ref.update(
+                    mapOf(
+                        "fcmToken" to cleanToken,
+                        "platform" to "android",
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                ref.set(
+                    mapOf(
+                        "fcmToken" to cleanToken,
+                        "platform" to "android",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    private companion object {
+        const val DEFAULT_DEVICE_ID = "android_primary"
+    }
 }

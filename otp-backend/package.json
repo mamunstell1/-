@@ -1,0 +1,17 @@
+{
+  "name": "mamun-otp-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Secure BulkSMSBD OTP + Firebase Custom Token backend for Mamun Android app",
+  "main": "index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "firebase-admin": "^13.0.2"
+  }
+}

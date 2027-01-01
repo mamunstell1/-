@@ -1,9 +1,14 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -49,7 +54,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -57,6 +65,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.signOutUser
 import com.example.data.MessagingRepository
 import com.example.data.UiState
+import com.example.notifications.NotificationHelper
+import com.example.ui.AppNotificationEvent
 import com.example.ui.KothaViewModel
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CallOverlayScreen
@@ -71,6 +81,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.messaging.FirebaseMessaging
 
 private enum class KothaTab(
     val labelRes: Int,
@@ -85,19 +96,39 @@ private enum class KothaTab(
 }
 
 class MainActivity : ComponentActivity() {
+    private val pendingConversationId = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NotificationHelper.ensureChannels(this)
+        pendingConversationId.value = intent?.getStringExtra(NotificationHelper.EXTRA_CONVERSATION_ID)
         enableEdgeToEdge()
         setContent {
             KothaTheme {
-                AppRoot()
+                AppRoot(
+                    pendingConversationId = pendingConversationId.value,
+                    onConsumePendingConversation = { pendingConversationId.value = null },
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(NotificationHelper.EXTRA_CONVERSATION_ID)?.let { convId ->
+            if (convId.isNotBlank()) {
+                pendingConversationId.value = convId
             }
         }
     }
 }
 
 @Composable
-private fun AppRoot() {
+private fun AppRoot(
+    pendingConversationId: String?,
+    onConsumePendingConversation: () -> Unit,
+) {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
     DisposableEffect(Unit) {
@@ -115,6 +146,8 @@ private fun AppRoot() {
         key(user.uid) {
             AuthenticatedApp(
                 currentUser = user,
+                pendingConversationId = pendingConversationId,
+                onConsumePendingConversation = onConsumePendingConversation,
                 onSignedOut = { currentUser = null },
             )
         }
@@ -124,6 +157,8 @@ private fun AppRoot() {
 @Composable
 private fun AuthenticatedApp(
     currentUser: FirebaseUser,
+    pendingConversationId: String?,
+    onConsumePendingConversation: () -> Unit,
     onSignedOut: () -> Unit,
 ) {
     val uid = currentUser.uid
@@ -158,6 +193,80 @@ private fun AuthenticatedApp(
     val activeMessagesState by kothaViewModel.activeMessagesState.collectAsStateWithLifecycle()
     val searchState by kothaViewModel.contactSearchState.collectAsStateWithLifecycle()
     val isBusy by kothaViewModel.isBusy.collectAsStateWithLifecycle()
+    val fcmTokenSaved by kothaViewModel.fcmTokenSaved.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var notificationsEnabled by remember {
+        mutableStateOf(NotificationHelper.hasNotificationPermission(context))
+    }
+    var permissionRequestedOnce by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsEnabled = NotificationHelper.hasNotificationPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        notificationsEnabled = granted || NotificationHelper.hasNotificationPermission(context)
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !NotificationHelper.hasNotificationPermission(context)
+        ) {
+            permissionRequestedOnce = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        try {
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                if (!token.isNullOrBlank()) {
+                    kothaViewModel.registerFcmToken(token)
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    LaunchedEffect(pendingConversationId) {
+        if (!pendingConversationId.isNullOrBlank()) {
+            kothaViewModel.openConversation(pendingConversationId)
+            onConsumePendingConversation()
+        }
+    }
+
+    LaunchedEffect(kothaViewModel, context) {
+        kothaViewModel.notificationEvents.collect { event ->
+            when (event) {
+                is AppNotificationEvent.NewMessage -> {
+                    NotificationHelper.showMessageNotification(
+                        context = context,
+                        conversationId = event.conversationId,
+                        senderName = event.senderName,
+                        messageText = event.text,
+                    )
+                }
+                is AppNotificationEvent.IncomingCall -> {
+                    NotificationHelper.showIncomingCallNotification(
+                        context = context,
+                        signalId = event.signalId,
+                        conversationId = event.conversationId,
+                        callerName = event.callerName,
+                        isVideo = event.isVideo,
+                    )
+                }
+                is AppNotificationEvent.CancelCall -> {
+                    NotificationHelper.cancelCallNotification(context, event.signalId)
+                }
+            }
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(kothaViewModel) {
@@ -344,6 +453,19 @@ private fun AuthenticatedApp(
                             KothaTab.PROFILE -> ProfileTab(
                                 profileState = profileState,
                                 isBusy = isBusy,
+                                notificationsEnabled = notificationsEnabled,
+                                fcmTokenSaved = fcmTokenSaved,
+                                onEnableNotifications = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        !NotificationHelper.hasNotificationPermission(context) &&
+                                        !permissionRequestedOnce
+                                    ) {
+                                        permissionRequestedOnce = true
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        NotificationHelper.openAppNotificationSettings(context)
+                                    }
+                                },
                                 onUpdateProfile = { name, handle, bio, phone, onSuccess ->
                                     kothaViewModel.updateProfile(name, handle, bio, phone, onSuccess)
                                 },

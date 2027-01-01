@@ -113,4 +113,32 @@
     <string name="phone_saved_toast">মোবাইল নম্বর সংরক্ষিত হয়েছে।</string>
     <string name="call_log_deleted">কল লগ মুছে ফেলা হয়েছে।</string>
     <string name="phone_login_info_note">সাইন-ইনের জন্য Google অ্যাকাউন্ট ব্যবহার করুন; মোবাইল নম্বর প্রোফাইল ও পরিচিতজনে সংরক্ষণ করে কল করতে পারবেন।</string>
+    <string name="rtc_connecting">অডিও/ভিডিও সংযোগ হচ্ছে…</string>
+    <string name="rtc_waiting_peer">অপর প্রান্তের সংযোগের অপেক্ষায়…</string>
+    <string name="rtc_connected">সরাসরি যুক্ত</string>
+    <string name="rtc_peer_left">অপর প্রান্ত সংযোগ বিচ্ছিন্ন করেছেন</string>
+    <string name="rtc_timeout_missed">কোনো উত্তর পাওয়া যায়নি (মিসড কল)।</string>
+    <string name="rtc_missing_app_id">লাইভ কলের জন্য AGORA_APP_ID সেট করা হয়নি। এখনই ডায়ালার দিয়ে কল করতে পারেন।</string>
+    <string name="rtc_permission_denied">কথা বলার জন্য মাইক্রোফোন (এবং ভিডিও কলের জন্য ক্যামেরা) অনুমতি প্রয়োজন।</string>
+    <string name="rtc_grant_permission">অনুমতি দিন</string>
+    <string name="camera_on">ক্যামেরা চালু</string>
+    <string name="camera_off">ক্যামেরা বন্ধ</string>
+    <string name="switch_camera">ক্যামেরা ঘোরান</string>
+    <string name="unmute_mic">আনমিউট</string>
+    <string name="speaker_off">ইয়ারপিস</string>
+    <string name="rtc_error_prefix">সংযোগ ত্রুটি: </string>
+
+    <string name="notif_channel_messages">বার্তা নোটিফিকেশন</string>
+    <string name="notif_channel_messages_desc">নতুন মেসেজ আসলে সতর্কবার্তা দেখাবে</string>
+    <string name="notif_channel_calls">কল নোটিফিকেশন</string>
+    <string name="notif_channel_calls_desc">ইনকামিং ভয়েস ও ভিডিও কলের রিং সতর্কবার্তা</string>
+    <string name="notif_card_title">নোটিফিকেশন ও পুশ অ্যালার্ট</string>
+    <string name="notif_status_enabled">চালু আছে — নতুন বার্তা ও কলের নোটিফিকেশন পাবেন।</string>
+    <string name="notif_status_disabled">বন্ধ আছে — নতুন বার্তা ও কলের সতর্কবার্তা পেতে চালু করুন।</string>
+    <string name="notif_enable_button">চালু করুন</string>
+    <string name="notif_fcm_ready">FCM টোকেন সংরক্ষিত হয়েছে</string>
+    <string name="notif_fcm_backend_note">অ্যাপ সম্পূর্ণ বন্ধ থাকলেও পুশ পাঠাতে Firebase Cloud Functions / admin backend সেটআপ প্রয়োজন।</string>
+    <string name="notif_new_message_title">নতুন বার্তা</string>
+    <string name="notif_incoming_call_audio">ইনকামিং ভয়েস কল</string>
+    <string name="notif_incoming_call_video">ইনকামিং ভিডিও কল</string>
 </resources>

@@ -49,6 +49,23 @@ sealed interface ContactSearchState {
     data class Error(val message: String) : ContactSearchState
 }
 
+sealed interface AppNotificationEvent {
+    data class NewMessage(
+        val conversationId: String,
+        val senderName: String,
+        val text: String,
+    ) : AppNotificationEvent
+
+    data class IncomingCall(
+        val signalId: String,
+        val conversationId: String,
+        val callerName: String,
+        val isVideo: Boolean,
+    ) : AppNotificationEvent
+
+    data class CancelCall(val signalId: String) : AppNotificationEvent
+}
+
 data class CallSession(
     val signalId: String,
     val conversationId: String,
@@ -74,6 +91,12 @@ class KothaViewModel(
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
+    private val _notificationEvents = MutableSharedFlow<AppNotificationEvent>(extraBufferCapacity = 16)
+    val notificationEvents: SharedFlow<AppNotificationEvent> = _notificationEvents.asSharedFlow()
+
+    private val _fcmTokenSaved = MutableStateFlow(false)
+    val fcmTokenSaved: StateFlow<Boolean> = _fcmTokenSaved.asStateFlow()
+
     private val _activeConversationId = MutableStateFlow<String?>(null)
     val activeConversationId: StateFlow<String?> = _activeConversationId.asStateFlow()
 
@@ -87,7 +110,10 @@ class KothaViewModel(
     val activeCall: StateFlow<CallSession?> = _activeCall.asStateFlow()
 
     private val handledSignalIds = mutableSetOf<String>()
+    private val lastSeenMessageTimestamps = mutableMapOf<String, Long>()
+    private var initialConversationsSeen = false
     private var signalWatchJob: Job? = null
+    private var ringTimeoutJob: Job? = null
 
     val profileState: StateFlow<UiState<PrivateUser?>> = repository.observeMyProfile(currentUserId)
         .map<PrivateUser?, UiState<PrivateUser?>> { UiState.Success(it) }
@@ -164,6 +190,50 @@ class KothaViewModel(
     init {
         ensureProfileInitialized()
         observeIncomingCalls()
+        observeIncomingMessageNotifications()
+    }
+
+    fun registerFcmToken(token: String) {
+        viewModelScope.launch {
+            repository.saveDeviceToken(token)
+                .onSuccess { _fcmTokenSaved.value = true }
+                .onFailure { Log.w(TAG, "Failed persisting FCM token", it) }
+        }
+    }
+
+    private fun observeIncomingMessageNotifications() {
+        viewModelScope.launch {
+            conversationsState.collect { state ->
+                val list = (state as? UiState.Success)?.data ?: return@collect
+                if (!initialConversationsSeen) {
+                    list.forEach { conv ->
+                        val ts = conv.lastMessageAt?.toDate()?.time ?: 0L
+                        lastSeenMessageTimestamps[conv.id] = ts
+                    }
+                    initialConversationsSeen = true
+                    return@collect
+                }
+                list.forEach { conv ->
+                    val ts = conv.lastMessageAt?.toDate()?.time ?: 0L
+                    val prev = lastSeenMessageTimestamps[conv.id] ?: 0L
+                    lastSeenMessageTimestamps[conv.id] = maxOf(prev, ts)
+                    val isNew = ts > prev && conv.lastMessageText.isNotBlank()
+                    val fromOther = conv.lastMessageSenderId.isNotBlank() &&
+                        conv.lastMessageSenderId != currentUserId
+                    val isMuted = conv.mutedFor(currentUserId)
+                    val isOpenNow = _activeConversationId.value == conv.id
+                    if (isNew && fromOther && !isMuted && !isOpenNow) {
+                        _notificationEvents.tryEmit(
+                            AppNotificationEvent.NewMessage(
+                                conversationId = conv.id,
+                                senderName = conv.displayTitle(currentUserId, "সংরক্ষিত নোট"),
+                                text = conv.lastMessageText,
+                            )
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun ensureProfileInitialized() {
@@ -235,6 +305,14 @@ class KothaViewModel(
                             status = CallSignalStatus.RINGING,
                         )
                         _activeCall.value = session
+                        _notificationEvents.tryEmit(
+                            AppNotificationEvent.IncomingCall(
+                                signalId = session.signalId,
+                                conversationId = session.conversationId,
+                                callerName = session.peerName,
+                                isVideo = session.callType == CallType.VIDEO,
+                            )
+                        )
                         watchActiveCallSignal(session.conversationId, session.signalId)
                     }
                 }
@@ -270,12 +348,17 @@ class KothaViewModel(
                     )
                     _activeCall.value = updated
 
+                    if (remoteStatus == CallSignalStatus.ANSWERED) {
+                        ringTimeoutJob?.cancel()
+                    }
+
                     if (remoteStatus in setOf(
                             CallSignalStatus.DECLINED,
                             CallSignalStatus.ENDED,
                             CallSignalStatus.MISSED,
                         )
                     ) {
+                        ringTimeoutJob?.cancel()
                         val duration = updated.answeredAtMillis?.let {
                             ((System.currentTimeMillis() - it) / 1000L).toInt().coerceAtLeast(0)
                         } ?: 0
@@ -425,6 +508,7 @@ class KothaViewModel(
                     )
                     _activeCall.value = session
                     watchActiveCallSignal(conversation.id, signal.id)
+                    startRingTimeout(signal.id)
                 }
                 .onFailure {
                     _events.tryEmit("কল শুরু করা যায়নি।")
@@ -432,8 +516,24 @@ class KothaViewModel(
         }
     }
 
+    private fun startRingTimeout(signalId: String) {
+        ringTimeoutJob?.cancel()
+        ringTimeoutJob = viewModelScope.launch {
+            delay(RING_TIMEOUT_MS)
+            val current = _activeCall.value ?: return@launch
+            if (current.signalId == signalId &&
+                current.direction == CallDirection.OUTGOING &&
+                current.status == CallSignalStatus.RINGING
+            ) {
+                _events.tryEmit("কোনো উত্তর পাওয়া যায়নি (মিসড কল)।")
+                endActiveCall()
+            }
+        }
+    }
+
     fun answerIncomingCall() {
         val current = _activeCall.value ?: return
+        _notificationEvents.tryEmit(AppNotificationEvent.CancelCall(current.signalId))
         val now = System.currentTimeMillis()
         viewModelScope.launch {
             repository.updateCallSignalStatus(
@@ -465,7 +565,9 @@ class KothaViewModel(
 
     fun declineIncomingCall() {
         val current = _activeCall.value ?: return
+        _notificationEvents.tryEmit(AppNotificationEvent.CancelCall(current.signalId))
         handledSignalIds.add(current.signalId)
+        ringTimeoutJob?.cancel()
         signalWatchJob?.cancel()
         _activeCall.value = null
         viewModelScope.launch {
@@ -490,7 +592,9 @@ class KothaViewModel(
 
     fun endActiveCall() {
         val current = _activeCall.value ?: return
+        _notificationEvents.tryEmit(AppNotificationEvent.CancelCall(current.signalId))
         handledSignalIds.add(current.signalId)
+        ringTimeoutJob?.cancel()
         signalWatchJob?.cancel()
         _activeCall.value = null
 
@@ -718,6 +822,7 @@ class KothaViewModel(
     }
 
     override fun onCleared() {
+        ringTimeoutJob?.cancel()
         signalWatchJob?.cancel()
         super.onCleared()
     }
@@ -727,5 +832,6 @@ class KothaViewModel(
         const val STOP_TIMEOUT_MS = 5000L
         const val MAX_WATCHED_CALL_CONVERSATIONS = 10
         const val INCOMING_STALE_WINDOW_MS = 120_000L
+        const val RING_TIMEOUT_MS = 35_000L
     }
 }

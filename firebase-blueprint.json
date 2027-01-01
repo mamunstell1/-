@@ -138,6 +138,18 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
       },
       "required": ["conversationId", "memberUids", "callerId", "callerName", "calleeId", "callType", "status", "createdAt", "updatedAt"]
+    },
+    "UserDevice": {
+      "title": "UserDevice",
+      "description": "Owner-only FCM device token record used by a trusted backend to deliver push notifications.",
+      "type": "object",
+      "properties": {
+        "fcmToken": { "type": "string", "description": "Firebase Cloud Messaging registration token (10..512 chars)." },
+        "platform": { "type": "string", "enum": ["android"], "description": "Client platform." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["fcmToken", "platform", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -152,6 +164,10 @@
     "/users/{userId}/calls/{callId}": {
       "schema": { "$ref": "#/entities/UserCallLog" },
       "description": "Owner-only personal call history logs."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/UserDevice" },
+      "description": "Owner-only FCM device tokens for push notification delivery."
     },
     "/publicUsers/{userId}": {
       "schema": { "$ref": "#/entities/PublicUser" },

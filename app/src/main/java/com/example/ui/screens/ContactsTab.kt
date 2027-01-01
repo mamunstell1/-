@@ -351,16 +351,21 @@ fun ContactsTab(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = if (contact.phoneNumber.isNotBlank()) {
-                                            "@${contact.handle} • ${contact.phoneNumber}"
-                                        } else {
-                                            "@${contact.handle}"
-                                        },
+                                        text = "@${contact.handle}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    if (contact.phoneNumber.isNotBlank()) {
+                                        Text(
+                                            text = contact.phoneNumber,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                                 IconButton(
                                     onClick = {

@@ -79,6 +79,17 @@ jobs:
             exit 1
           fi
 
+      - name: Configure .env for Agora RTC
+        env:
+          AGORA_APP_ID: ${{ secrets.AGORA_APP_ID }}
+        run: |
+          if [ -n "$AGORA_APP_ID" ]; then
+            printf 'AGORA_APP_ID=%s\n' "$AGORA_APP_ID" > .env
+            echo "Injected AGORA_APP_ID from GitHub Secret into .env"
+          else
+            echo "::warning::AGORA_APP_ID secret is not set; in-app live voice/video calls will show a setup notice until configured."
+          fi
+
       - name: Build Debug APK
         run: |
           if [ -f "./gradlew" ]; then

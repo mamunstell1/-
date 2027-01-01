@@ -206,6 +206,12 @@ test("Conversations and messages enforce member isolation, reactions, edits, and
   const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
   const created = pastDate(8000);
 
+  // Members can check existence (.get()) of their own not-yet-created conversation IDs; outsiders cannot
+  await assertSucceeds(aliceDb.collection("conversations").doc(CONV_ID).get());
+  await assertSucceeds(aliceDb.collection("conversations").doc(SAVED_CONV_ID).get());
+  await assertFails(charlieDb.collection("conversations").doc(CONV_ID).get());
+  await assertFails(charlieDb.collection("conversations").doc(SAVED_CONV_ID).get());
+
   // Alice creates a 1:1 conversation with Bob
   await assertSucceeds(
     aliceDb.collection("conversations").doc(CONV_ID).set({
@@ -714,3 +720,147 @@ test("Personal call logs and conversation call signaling enforce strict isolatio
       .delete()
   );
 });
+
+test("FCM device tokens are strictly owner-only and validate schema", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = pastDate(5000);
+  const validToken = "fcm_test_token_1234567890_abcdef";
+
+  // Owner can list empty devices subcollection; other user cannot
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("devices").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("devices").get()
+  );
+
+  // Reject short token, invalid platform, and ghost field
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("devices")
+      .doc("android_primary")
+      .set({
+        fcmToken: "short",
+        platform: "android",
+        createdAt: created,
+        updatedAt: created,
+      })
+  );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("devices")
+      .doc("android_primary")
+      .set({
+        fcmToken: validToken,
+        platform: "ios",
+        createdAt: created,
+        updatedAt: created,
+      })
+  );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("devices")
+      .doc("android_primary")
+      .set({
+        fcmToken: validToken,
+        platform: "android",
+        isAdmin: true,
+        createdAt: created,
+        updatedAt: created,
+      })
+  );
+
+  // Owner creates, reads, and updates own device token
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("devices")
+      .doc("android_primary")
+      .set({
+        fcmToken: validToken,
+        platform: "android",
+        createdAt: created,
+        updatedAt: created,
+      })
+  );
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("devices")
+      .doc("android_primary")
+      .get()
+  );
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("devices")
+      .doc("android_primary")
+      .update({
+        fcmToken: "fcm_rotated_token_9876543210_xyz",
+        updatedAt: pastDate(1000),
+      })
+  );
+
+  // Bob cannot read, create, update, or delete Alice's device tokens
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("devices")
+      .doc("android_primary")
+      .get()
+  );
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("devices")
+      .doc("bob_injected")
+      .set({
+        fcmToken: validToken,
+        platform: "android",
+        createdAt: created,
+        updatedAt: created,
+      })
+  );
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("devices")
+      .doc("android_primary")
+      .update({
+        fcmToken: "fcm_hijacked_token_000000000000",
+        updatedAt: pastDate(500),
+      })
+  );
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("devices")
+      .doc("android_primary")
+      .delete()
+  );
+
+  // Owner can delete own device token
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("devices")
+      .doc("android_primary")
+      .delete()
+  );
+});
+

@@ -140,6 +140,13 @@ service cloud.firestore {
              isTimestampBound(data.updatedAt);
     }
 
+    function isValidUserDevice(data) {
+      return data.fcmToken is string && data.fcmToken.size() >= 10 && data.fcmToken.size() <= 512 &&
+             data.platform == 'android' &&
+             isTimestampBound(data.createdAt) &&
+             isTimestampBound(data.updatedAt);
+    }
+
     // 1. Owner-only private profile (contains PII such as email)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
@@ -210,6 +217,27 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'durationSeconds', 'updatedAt']);
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(callId) && request.auth.uid == userId;
       }
+
+      // Owner-only FCM device registration tokens for push notification delivery
+      match /devices/{deviceId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(deviceId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(deviceId) &&
+                         request.auth.uid == userId &&
+                         isValidUserDevice(incoming()) &&
+                         incoming().keys().hasAll(['fcmToken', 'platform', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['fcmToken', 'platform', 'createdAt', 'updatedAt']);
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(deviceId) &&
+                         request.auth.uid == userId &&
+                         isValidUserDevice(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['fcmToken', 'platform', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(deviceId) && request.auth.uid == userId;
+      }
     }
 
     // 2. Non-PII public profile card (direct get only — no blanket list scraping)
@@ -253,9 +281,18 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidHandle(handle) && existing().uid == request.auth.uid;
     }
 
+    function isOwnConversationId(conversationId) {
+      return conversationId == ('saved_' + request.auth.uid) ||
+             conversationId.matches('^' + request.auth.uid + '_.+$') ||
+             conversationId.matches('^.+_' + request.auth.uid + '$');
+    }
+
     // 4. Conversations (private 1:1 & saved notes)
     match /conversations/{conversationId} {
-      allow get: if isSignedIn() && isValidId(conversationId) && request.auth.uid in existing().memberUids;
+      allow get: if isSignedIn() &&
+                    isValidId(conversationId) &&
+                    ((resource == null && isOwnConversationId(conversationId)) ||
+                     (resource != null && request.auth.uid in existing().memberUids));
       allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
       allow create: if isSignedIn() &&
                        isValidId(conversationId) &&
